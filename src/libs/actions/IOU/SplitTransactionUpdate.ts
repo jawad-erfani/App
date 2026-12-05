@@ -456,6 +456,14 @@ function updateSplitTransactions({
     const hasEditableSplitExpensesLeft = hasEditableSplitExpenseLeft(splitExpenses, allTransactionsList, allReportsList, currentSnapshotDataForSplits);
     const isReverseSplitOperation = splitExpenses.length === 1 && allChildTransactions.length > 0 && hasEditableSplitExpensesLeft;
 
+    // Adding or removing splits uses the builder's aggregate totals rather than just the existing children's changes.
+    const existingChildTransactionIDs = new Set(allChildTransactions.map((childTransaction) => childTransaction?.transactionID));
+    const isEditingExistingSplits =
+        !isCreationOfSplits &&
+        !isReverseSplitOperation &&
+        splitExpenses.length === allChildTransactions.length &&
+        splitExpenses.every((splitExpense) => existingChildTransactionIDs.has(splitExpense.transactionID));
+
     let splitThreadComments: OnyxTypes.ReportAction[] = [];
     let splitThreadReportAction: OnyxTypes.ReportAction | undefined;
     let splitTransactionThreadReportID: string | undefined;
@@ -769,6 +777,7 @@ function updateSplitTransactions({
 
     // Reports whose totals the optimistic pass rewrites, keyed by reportID, so the pre-split values can be restored on failure
     const reportsToRestoreOnFailure = new Map<string, OnyxTypes.Report>();
+    const optimisticIOUReports = new Map<string, OnyxTypes.OnyxInputOrEntry<OnyxTypes.Report>>();
 
     // SelfDM reports that splits are routed to, keyed by reportID, so the chat preview the optimistic pass points at a split can be restored on failure
     const selfDMReportsToRestoreOnFailure = new Map<string, OnyxTypes.Report>();
@@ -1162,13 +1171,20 @@ function updateSplitTransactions({
                 const iouReportID = workspaceExpenseReportID ?? splitExpense?.reportID ?? transactionThreadReport?.parentReportID;
                 const transactionIOUReport = getAllReports()?.[`${ONYXKEYS.COLLECTION.REPORT}${iouReportID}`];
                 const newTransactionReportID = isSelfDMSplit ? CONST.REPORT.UNREPORTED_REPORT_ID : (workspaceExpenseReportID ?? splitExpense?.reportID);
-                const {onyxData: moneyRequestParamsOnyxData, params} = getUpdateMoneyRequestParams({
+                // Each child must include earlier changes to the same report, since Onyx has not applied them yet.
+                const shouldAccumulateReportUpdates = isEditingExistingSplits && !isSelfDMSplit && splitTransaction?.reportID === iouReportID && newTransactionReportID === iouReportID;
+                const {
+                    onyxData: moneyRequestParamsOnyxData,
+                    params,
+                    optimisticIOUReport,
+                } = getUpdateMoneyRequestParams({
                     translate,
                     isVendorMatchingBetaEnabled,
                     transactionID: existingTransactionID,
                     transaction: splitTransaction,
                     transactionThreadReport,
                     iouReport: transactionIOUReport,
+                    previousOptimisticIOUReport: shouldAccumulateReportUpdates && iouReportID ? optimisticIOUReports.get(iouReportID) : undefined,
                     iouReportOwnerLogin: getLoginByAccountID(transactionIOUReport?.ownerAccountID, personalDetails),
                     transactionChanges,
                     policy,
@@ -1190,6 +1206,9 @@ function updateSplitTransactions({
                     getCurrencySymbol,
                     rules,
                 });
+                if (shouldAccumulateReportUpdates && optimisticIOUReport?.reportID) {
+                    optimisticIOUReports.set(optimisticIOUReport.reportID, optimisticIOUReport);
+                }
                 if (currentSplit) {
                     currentSplit.modifiedExpenseReportActionID = params.reportActionID;
                 }

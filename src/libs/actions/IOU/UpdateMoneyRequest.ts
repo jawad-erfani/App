@@ -66,7 +66,7 @@ import type {SearchResultDataType} from '@src/types/onyx/SearchResults';
 import type {Routes, TransactionChanges, WaypointCollection} from '@src/types/onyx/Transaction';
 import {isEmptyObject} from '@src/types/utils/EmptyObject';
 
-import type {NullishDeep, OnyxCollection, OnyxEntry, OnyxKey, OnyxUpdate} from 'react-native-onyx';
+import type {NullishDeep, OnyxCollection, OnyxEntry, OnyxInputValue, OnyxKey, OnyxUpdate} from 'react-native-onyx';
 
 import {getUnixTime} from 'date-fns';
 // eslint-disable-next-line you-dont-need-lodash-underscore/union-by
@@ -1961,6 +1961,8 @@ type GetUpdateMoneyRequestParamsType = {
     allowNegative?: boolean;
     newTransactionReportID?: string | undefined;
     iouReport: OnyxEntry<OnyxTypes.Report>;
+    /** Carries earlier edits into the total calculation while iouReport remains the rollback value. */
+    previousOptimisticIOUReport?: OnyxTypes.OnyxInputOrEntry<OnyxTypes.Report>;
     iouReportOwnerLogin: string | undefined;
     shouldBuildOptimisticModifiedExpenseReportAction?: boolean;
     currentUserAccountIDParam: number;
@@ -1998,10 +2000,14 @@ type UpdateMoneyRequestDataKeys =
     // Carried on failure only, to forget an edit the server rejected
     | typeof ONYXKEYS.RAM_ONLY_MERCHANT_RULE_SUGGESTION;
 
+type GetUpdateMoneyRequestParamsResult = UpdateMoneyRequestData<UpdateMoneyRequestDataKeys> & {
+    optimisticIOUReport: OnyxInputValue<OnyxTypes.Report>;
+};
+
 /**
  * @param params.violations - pass all violations including those generated on the server. Otherwise, server violations will be lost in the local optimistic calculation.
  */
-function getUpdateMoneyRequestParams(params: GetUpdateMoneyRequestParamsType): UpdateMoneyRequestData<UpdateMoneyRequestDataKeys> {
+function getUpdateMoneyRequestParams(params: GetUpdateMoneyRequestParamsType): GetUpdateMoneyRequestParamsResult {
     const {
         translate,
         transactionID,
@@ -2019,6 +2025,7 @@ function getUpdateMoneyRequestParams(params: GetUpdateMoneyRequestParamsType): U
         allowNegative,
         newTransactionReportID,
         iouReport,
+        previousOptimisticIOUReport,
         iouReportOwnerLogin,
         shouldBuildOptimisticModifiedExpenseReportAction = true,
         currentUserAccountIDParam,
@@ -2289,7 +2296,7 @@ function getUpdateMoneyRequestParams(params: GetUpdateMoneyRequestParamsType): U
     // Step 4: Compute the IOU total and update the report preview message (and report header) so LHN amount owed is correct.
     // If the diff is indeterminate we cannot calculate the new iou report total from front-end due to currency differences.
     const {updatedMoneyRequestReport, isTotalIndeterminate} = getUpdatedMoneyRequestReportData(
-        iouReport,
+        previousOptimisticIOUReport ?? iouReport,
         updatedTransaction,
         transaction,
         isTransactionOnHold,
@@ -2300,12 +2307,18 @@ function getUpdateMoneyRequestParams(params: GetUpdateMoneyRequestParamsType): U
         undefined, // additionalTransactionsForFormula
         iouReportNameValuePairs,
     );
+    const optimisticIOUReport: OnyxInputValue<OnyxTypes.Report> = updatedMoneyRequestReport
+        ? {
+              ...updatedMoneyRequestReport,
+              ...(isTotalIndeterminate && {pendingFields: {total: CONST.RED_BRICK_ROAD_PENDING_ACTION.UPDATE}}),
+          }
+        : null;
 
     optimisticData.push(
         {
             onyxMethod: Onyx.METHOD.MERGE,
             key: `${ONYXKEYS.COLLECTION.REPORT}${iouReport?.reportID}`,
-            value: {...updatedMoneyRequestReport, ...(isTotalIndeterminate && {pendingFields: {total: CONST.RED_BRICK_ROAD_PENDING_ACTION.UPDATE}})},
+            value: optimisticIOUReport ?? {},
         },
         {
             onyxMethod: Onyx.METHOD.MERGE,
@@ -2672,6 +2685,7 @@ function getUpdateMoneyRequestParams(params: GetUpdateMoneyRequestParamsType): U
     return {
         params: apiParams,
         onyxData: {optimisticData, successData, failureData},
+        optimisticIOUReport,
     };
 }
 
