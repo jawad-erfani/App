@@ -103,6 +103,7 @@ import {addSMSDomainIfPhoneNumber} from '@libs/PhoneNumber';
 import {isMapOrGPSRequired} from '@libs/PolicyDistanceRatesUtils';
 import {
     getDefaultApprover,
+    getDistanceRateCustomUnit,
     hasDependentTags,
     isGroupPolicy,
     getMemberAccountIDsForWorkspace,
@@ -9047,6 +9048,10 @@ function buildOptimisticChangePolicyData({
     // Auth checks the original status before this move can reopen or close the report.
     const isDestinationGroupPolicy = isGroupPolicy(policy);
     const shouldMigrateDistanceRates = isOpenOrSubmitted && isDestinationGroupPolicy;
+    const distanceCustomUnit = getDistanceRateCustomUnit(policy);
+    // A workspace summary can be selectable before its expense settings are available for optimistic validation.
+    const shouldDeferDistanceRateValidation =
+        shouldMigrateDistanceRates && !policy.isFromFullPolicy && policy.areDistanceRatesEnabled !== false && (!distanceCustomUnit?.rates || !distanceCustomUnit.attributes);
     // Keep the expense explanation before the move so the combined single-expense timeline does not reorder after sync.
     const modifiedExpenseActionCreated = DateUtils.subtractMillisecondsFromDateTime(optimisticMovedReportAction.created, 1);
     const distanceRateUpdatedActionCreated = DateUtils.addMillisecondsFromDateTime(optimisticMovedReportAction.created, 1);
@@ -9118,6 +9123,8 @@ function buildOptimisticChangePolicyData({
                     hasDependentTags: policyHasDependentTags,
                     isInvoiceTransaction: false,
                     shouldRemoveRejectedExpenseViolation: true,
+                    shouldDeferCategoryValidation: policyCategories == null,
+                    shouldDeferDistanceRateValidation,
                     ownerLogin,
                     isVendorMatchingBetaEnabled,
                     iouReport: {...report, policyID: policy.id},

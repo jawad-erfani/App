@@ -23,7 +23,7 @@ import Log from '@libs/Log';
 import useClearReportActionDraftsOnReportChange from '@pages/inbox/report/useClearReportActionDraftsOnReportChange';
 import SearchMoneyRequestReportPage from '@pages/Search/SearchMoneyRequestReportPage';
 
-import {createTransactionThreadReport} from '@userActions/Report';
+import {createTransactionThreadReport, openReport} from '@userActions/Report';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
@@ -274,6 +274,36 @@ describe('SearchMoneyRequestReportPage (legacy transaction self-heal)', () => {
     afterEach(async () => {
         await waitForBatchedUpdatesWithAct();
         await Onyx.clear();
+    });
+
+    it('refetches the open expense report when it moves to an uncached workspace', async () => {
+        // Given an open expense report with a real thread so there is no thread creation to trigger a reload
+        const transaction = buildTransaction('moved-expense', REPORT_ID);
+        const action = buildIOUAction('moved-expense-action', transaction.transactionID);
+        await seedReportActions(REPORT_ID, [action]);
+        const report = {...mockReport, policyID: 'source-policy'};
+        const {rerender} = renderPage({
+            report,
+            allReportTransactions: {[transaction.transactionID]: transaction},
+            reportActions: [action],
+            transactionThreadReportID: 'existing-thread',
+        });
+        await waitForBatchedUpdatesWithAct();
+        jest.mocked(openReport).mockClear();
+
+        // When the workspace changes in Onyx while the same expense screen remains mounted
+        const originalUseOnyx = mockUseOnyx.getMockImplementation();
+        mockUseOnyx.mockImplementation((key: string) =>
+            key === `${ONYXKEYS.COLLECTION.REPORT}${REPORT_ID}`
+                ? [{...report, policyID: 'destination-policy'}, {status: 'loaded'}]
+                : (originalUseOnyx?.(key) ?? [undefined, {status: 'loaded'}]),
+        );
+        rerender(<SearchMoneyRequestReportPage {...pageProps} />);
+        await waitForBatchedUpdatesWithAct();
+
+        // Then OpenReport requests the destination settings without requiring the member to reopen the expense
+        expect(openReport).toHaveBeenCalledTimes(1);
+        expect(openReport).toHaveBeenCalledWith(expect.objectContaining({reportID: REPORT_ID, fullPolicySnapshot: undefined}));
     });
 
     it('self-heals when the report has a single non-IOU action (e.g. just CREATED)', async () => {

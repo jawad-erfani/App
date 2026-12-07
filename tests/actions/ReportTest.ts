@@ -6854,6 +6854,7 @@ describe('actions/Report', () => {
             reportOverrides = {},
             reportActions = {},
             transactionViolations = {},
+            isDestinationCategoryListLoaded = true,
             rules,
         }: {
             transactions?: OnyxTypes.Transaction[];
@@ -6861,6 +6862,7 @@ describe('actions/Report', () => {
             reportOverrides?: Partial<OnyxTypes.Report>;
             reportActions?: OnyxTypes.ReportActions;
             transactionViolations?: OnyxCollection<OnyxTypes.TransactionViolations>;
+            isDestinationCategoryListLoaded?: boolean;
             rules?: OnyxCollection<OnyxTypes.Rule>;
         } = {}) {
             const sourcePolicy = createDistancePolicy('source', 50);
@@ -6900,7 +6902,7 @@ describe('actions/Report', () => {
                 sourcePolicy,
                 reportActions,
                 transactionViolations,
-                policyCategories: {},
+                policyCategories: isDestinationCategoryListLoaded ? {} : undefined,
                 policyTagList: {},
                 policies: {[`${ONYXKEYS.COLLECTION.POLICY}${sourcePolicy.id}`]: sourcePolicy},
                 parentReport: undefined,
@@ -6954,6 +6956,22 @@ describe('actions/Report', () => {
         afterEach(async () => {
             mockFetch?.succeed();
             await mockFetch?.resume();
+        });
+
+        it('defers optimistic rate and category warnings for an uncached destination', async () => {
+            // Given a categorized distance expense and a selectable workspace whose expense settings have not loaded
+            const transaction = {...createDistanceTransaction(), category: 'Car'};
+            const policy = {...createDistancePolicy('destination', 80), customUnits: undefined, isFromFullPolicy: false, areDistanceRatesEnabled: true};
+
+            // When the move is queued and the server response is still paused
+            await changeWorkspace({transactions: [transaction], policy, isDestinationCategoryListLoaded: false});
+
+            // Then missing destination data does not produce out-of-policy warnings or change the expense's rate
+            const violations = await getOnyxValue(`${ONYXKEYS.COLLECTION.TRANSACTION_VIOLATIONS}${transaction.transactionID}`);
+            const updatedTransaction = await getOnyxValue(`${ONYXKEYS.COLLECTION.TRANSACTION}${transaction.transactionID}`);
+            expect(violations?.map(({name}) => name) ?? []).not.toContain(CONST.VIOLATIONS.CUSTOM_UNIT_OUT_OF_POLICY);
+            expect(violations?.map(({name}) => name) ?? []).not.toContain(CONST.VIOLATIONS.CATEGORY_OUT_OF_POLICY);
+            expect(updatedTransaction?.comment?.customUnit?.customUnitRateID).toBe(transaction.comment?.customUnit?.customUnitRateID);
         });
 
         if (!inviteSubmitter) {

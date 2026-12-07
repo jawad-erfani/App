@@ -173,7 +173,7 @@ import type {OnyxCollection, OnyxEntry} from 'react-native-onyx';
 
 import {useRoute} from '@react-navigation/native';
 import {isTrackIntentUserSelector} from '@selectors/Onboarding';
-import {policyTypeSelector} from '@selectors/Policy';
+import {fullPolicySnapshotLastModifiedSelector, policyTypeSelector} from '@selectors/Policy';
 import {Str} from 'expensify-common';
 import React, {useState} from 'react';
 import {View} from 'react-native';
@@ -661,9 +661,16 @@ function MoneyRequestView({
     const distance = getDistanceInMeters(transactionBackup ?? updatedTransaction ?? transaction, unit);
     const currency = transactionCurrency ?? CONST.CURRENCY.USD;
     const hasRequiredCompanyCardViolation = transactionViolations.some((violation) => violation.name === CONST.VIOLATIONS.COMPANY_CARD_REQUIRED);
+    const isRateUnresolved = isDistanceRequest && rate === undefined && !isTrackExpense;
+    const [fullPolicySnapshotLastModified] = useOnyx(
+        `${ONYXKEYS.COLLECTION.RAM_ONLY_FULL_POLICY_SNAPSHOT}${getNonEmptyStringOnyxID(isRateUnresolved && isPolicyExpenseChat ? moneyRequestReport?.policyID : undefined)}`,
+        {selector: fullPolicySnapshotLastModifiedSelector},
+    );
+    // A move can update the expense's rate ID before the destination policy arrives through OpenReport.
+    const isRatePending = isRateUnresolved && isPolicyExpenseChat && !policy?.isFromFullPolicy && !fullPolicySnapshotLastModified;
     const isCustomUnitOutOfPolicy =
         transactionViolations.some((violation) => violation.name === CONST.VIOLATIONS.CUSTOM_UNIT_OUT_OF_POLICY) ||
-        (isDistanceRequest && rate === undefined && !isTrackExpense) ||
+        (isRateUnresolved && !isRatePending) ||
         (isDistanceRequest && isSelectedRateEnabled === false && !isExpenseUnreported);
     const calculateFromTransactionData = isTrackExpense && rate === undefined;
     const distanceUnit = calculateFromTransactionData ? transaction?.comment?.customUnit?.distanceUnit : unit;
