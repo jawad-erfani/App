@@ -1,3 +1,4 @@
+import Parser from '@libs/Parser';
 import {decorateRangesWithShortMentions, getParsedMessageWithShortMentions, parseExpensiMarkWithShortMentions} from '@libs/ParsingUtils';
 
 import CONST from '@src/CONST';
@@ -242,6 +243,22 @@ describe('getParsedMessageWithShortMentions', () => {
 });
 
 describe('parseExpensiMarkWithShortMentions', () => {
+    test.each(['?text=Receipt', '#page=1'])('keeps a linked image URL with %s separate from its enclosing link', (imageSuffix) => {
+        // Given copied receipt HTML with a linked image and parentheses in the enclosing URL
+        const imageURL = `https://placehold.co/160x80${imageSuffix}`;
+        const linkURL = 'https://example.com/receipt?q=(receipt)';
+        const html = `<p>Receipt total: $10</p><a href="${linkURL}"><img src="${imageURL}" alt="Receipt" /></a><p>Thank you</p>`;
+
+        // When the composer parses the Markdown produced from the clipboard HTML
+        const markdown = Parser.htmlToMarkdown(html, {accountIDToName: {}});
+        const ranges = parseExpensiMarkWithShortMentions(markdown, []);
+
+        // Then the preview receives the full image URL, and the enclosing link keeps its own destination
+        const getRangeText = ({start, length}: MarkdownRange) => markdown.slice(start, start + length);
+        expect(ranges.filter(({type}) => type === 'inline-image').map(getRangeText)).toEqual([`![Receipt](${imageURL})`]);
+        expect(ranges.filter(({type}) => type === 'link').map(getRangeText)).toEqual([imageURL, linkURL]);
+    });
+
     test('parses Markdown up to the App markup limit', () => {
         // Given a bold Markdown range at the App markup limit, because live formatting must still work through the configured limit.
         const text = `*${'a'.repeat(CONST.MAX_MARKUP_LENGTH - 2)}*`;
