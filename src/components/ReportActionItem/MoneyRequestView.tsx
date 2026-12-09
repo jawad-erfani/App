@@ -664,12 +664,22 @@ function MoneyRequestView({
     const currency = transactionCurrency ?? CONST.CURRENCY.USD;
     const hasRequiredCompanyCardViolation = transactionViolations.some((violation) => violation.name === CONST.VIOLATIONS.COMPANY_CARD_REQUIRED);
     const isRateUnresolved = isDistanceRequest && rate === undefined && !isTrackExpense;
+    const reportPolicyID = moneyRequestReport?.policyID;
+    const [rateMove, setRateMove] = useState({reportID: parentReportID, policyID: reportPolicyID, awaitingPolicy: false});
+    if (rateMove.reportID !== parentReportID || (reportPolicyID && rateMove.policyID !== reportPolicyID)) {
+        // An initial policy load or navigation to another report is not a workspace move.
+        const didMove = rateMove.reportID === parentReportID && !!rateMove.policyID && !!reportPolicyID;
+        setRateMove({reportID: parentReportID, policyID: reportPolicyID, awaitingPolicy: didMove && isDistanceRequest});
+    }
     const [fullPolicySnapshotLastModified] = useOnyx(
-        `${ONYXKEYS.COLLECTION.RAM_ONLY_FULL_POLICY_SNAPSHOT}${getNonEmptyStringOnyxID(isRateUnresolved && isPolicyExpenseChat ? moneyRequestReport?.policyID : undefined)}`,
+        `${ONYXKEYS.COLLECTION.RAM_ONLY_FULL_POLICY_SNAPSHOT}${getNonEmptyStringOnyxID(rateMove.awaitingPolicy ? rateMove.policyID : undefined)}`,
         {selector: fullPolicySnapshotLastModifiedSelector},
     );
-    // A move can update the expense's rate ID before the destination policy arrives through OpenReport.
-    const isRatePending = isRateUnresolved && isPolicyExpenseChat && !policy?.isFromFullPolicy && !fullPolicySnapshotLastModified;
+    const hasDestinationPolicy = !!fullPolicySnapshotLastModified || (policy?.id === rateMove.policyID && !!policy?.isFromFullPolicy);
+    if (rateMove.awaitingPolicy && rateMove.reportID === parentReportID && rateMove.policyID === reportPolicyID && hasDestinationPolicy) {
+        setRateMove({...rateMove, awaitingPolicy: false});
+    }
+    const isRatePending = rateMove.awaitingPolicy && isRateUnresolved && isPolicyExpenseChat && !hasDestinationPolicy;
     const isCustomUnitOutOfPolicy =
         transactionViolations.some((violation) => violation.name === CONST.VIOLATIONS.CUSTOM_UNIT_OUT_OF_POLICY) ||
         (isRateUnresolved && !isRatePending) ||
