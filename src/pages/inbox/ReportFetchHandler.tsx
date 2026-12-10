@@ -27,6 +27,7 @@ import {getFilteredReportActionsForReportView, getIOUActionForReportID, getOneTr
 import {
     getOneOnOneChatParticipants,
     isChatThread,
+    isExpenseReport,
     isHiddenForCurrentUser,
     isMoneyRequestReport,
     isOneTransactionThread,
@@ -185,7 +186,7 @@ function ReportFetchHandler() {
     const onboardingSignal = introSelected ? `${introSelected.choice ?? ''}:${introSelected.inviteType ?? ''}:${isInviteOnboardingComplete ? 'complete' : 'pending'}` : '';
     const shouldDeferGuidedSetupOpenReport = !!isLoadingApp && (isRegularOnboardingPending || isPendingInviteOnboarding);
 
-    const fetchReport = useEffectEvent(() => {
+    const fetchReport = useEffectEvent((shouldRefreshPolicy = false) => {
         // For a Submit-via-PDF secure access link, JoinReportViaSecureLink grants access and returns the report.
         // Calling the vanilla openReport before the join completes would 403 and latch the not-found page, so defer
         // to the join while the secureKey is still on the route. Once the join grants access the secureKey is cleared,
@@ -258,8 +259,8 @@ function ReportFetchHandler() {
             // This screen opens the report the user is looking at, so it is the only caller that passes it.
             hasOnceLoadedReportActions: reportLoadingState.hasOnceLoadedReportActions,
             // The reveal skips the route fetch and ends the return trip (see below), so the newest page and the marker stay.
-            shouldMarkAsRead: !isHiddenPreMount,
-            shouldKeepManualUnreadMarker: isHiddenPreMount,
+            shouldMarkAsRead: !isHiddenPreMount && !shouldRefreshPolicy,
+            shouldKeepManualUnreadMarker: isHiddenPreMount || shouldRefreshPolicy,
             currentUserAccountID,
             isSelfTourViewed,
             hasCompletedGuidedSetupFlow,
@@ -350,6 +351,9 @@ function ReportFetchHandler() {
     // OpenApp also leaves out read Concierge threads, so a full reload wipes an open one the same way.
     const prevReportID = usePrevious(report?.reportID);
     const prevParentReportID = usePrevious(report?.parentReportID);
+    const reportPolicyID = reportOnyx?.policyID;
+    const previousReportPolicyID = usePrevious(reportPolicyID);
+    const isMountedExpenseReport = isExpenseReport(reportOnyx) && reportOnyx?.reportID === reportIDFromRoute && prevReportID === reportIDFromRoute;
     useEffect(() => {
         if (isInPreloadedTab) {
             return;
@@ -602,6 +606,14 @@ function ReportFetchHandler() {
         }
         fetchReport();
     }, [route, isLinkedMessagePageReady, reportActionIDFromRoute, shouldDeferGuidedSetupOpenReport, onboardingSignal, isInPreloadedTab]);
+
+    useEffect(() => {
+        if (isInPreloadedTab || !isMountedExpenseReport || !previousReportPolicyID || !reportPolicyID || previousReportPolicyID === reportPolicyID || fullPolicySnapshotLastModified) {
+            return;
+        }
+        // The move can reprice the expense without loading its new rate settings or changing this route.
+        fetchReport(true);
+    }, [isInPreloadedTab, isMountedExpenseReport, previousReportPolicyID, reportPolicyID, fullPolicySnapshotLastModified]);
 
     useEffect(() => {
         // This function is only triggered when a user is invited to a room after opening the link.

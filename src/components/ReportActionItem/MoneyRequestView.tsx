@@ -676,7 +676,10 @@ function MoneyRequestView({
         `${ONYXKEYS.COLLECTION.RAM_ONLY_FULL_POLICY_SNAPSHOT}${getNonEmptyStringOnyxID(rateMove.awaitingPolicy ? rateMove.policyID : undefined)}`,
         {selector: fullPolicySnapshotLastModifiedSelector},
     );
-    const hasDestinationPolicy = !!fullPolicySnapshotLastModified || (policy?.id === rateMove.policyID && !!policy?.isFromFullPolicy);
+    const ratePolicy = distanceOriginalPolicy ?? policy;
+    // OpenReport can return the selected rate without marking the policy as a full snapshot.
+    const hasDestinationRate = ratePolicy?.id === rateMove.policyID && !!customUnitRateID && getDistanceRateCustomUnitRate(ratePolicy, customUnitRateID)?.rate !== undefined;
+    const hasDestinationPolicy = !!fullPolicySnapshotLastModified || (policy?.id === rateMove.policyID && !!policy?.isFromFullPolicy) || hasDestinationRate;
     if (rateMove.awaitingPolicy && rateMove.reportID === parentReportID && rateMove.policyID === reportPolicyID && hasDestinationPolicy) {
         setRateMove({...rateMove, awaitingPolicy: false});
     }
