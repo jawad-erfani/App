@@ -16,6 +16,6 @@ type ScrollWithKeyboardOptions = {
  */
 type ScrollWithKeyboard = (offset: number, options?: ScrollWithKeyboardOptions) => void;
 
-type UseKeyboardDrivenScroll = (scrollableRef: AnimatedRef<KeyboardScrollable>) => ScrollWithKeyboard;
+type UseKeyboardDrivenScroll = (scrollableRef: AnimatedRef<KeyboardScrollable>, shouldSettleAfterNativeFocusScroll?: boolean) => ScrollWithKeyboard;
 
 export type {KeyboardScrollable, ScrollWithKeyboard, ScrollWithKeyboardOptions, UseKeyboardDrivenScroll};

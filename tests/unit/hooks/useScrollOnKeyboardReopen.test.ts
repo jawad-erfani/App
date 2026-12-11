@@ -33,8 +33,8 @@ jest.mock('react-native-keyboard-controller', () => ({
     },
 }));
 
-function emitKeyboardEvent(event: 'keyboardDidShow' | 'keyboardDidHide', height: number, duration = 250, shouldUpdateVisibility = true) {
-    if (event === 'keyboardDidShow' && height > 0 && shouldUpdateVisibility) {
+function emitKeyboardEvent(event: 'keyboardWillShow' | 'keyboardDidShow' | 'keyboardDidHide', height: number, duration = 250, shouldUpdateVisibility = true) {
+    if (event !== 'keyboardDidHide' && height > 0 && shouldUpdateVisibility) {
         mockIsKeyboardVisible = true;
     } else if (event === 'keyboardDidHide' && height === 0) {
         mockIsKeyboardVisible = false;
@@ -174,6 +174,21 @@ describe('useScrollOnKeyboardReopen', () => {
         expect(scrollToInput).toHaveBeenCalledWith(false);
     });
 
+    it('scrolls once as the keyboard starts reopening when focus was retained', () => {
+        // Given a dismissed keyboard with input focus retained
+        const scrollToInput = jest.fn();
+        renderHook(() => useScrollOnKeyboardReopen({current: {isFocused: () => true}}, scrollToInput, true));
+        emitKeyboardEvent('keyboardDidHide', 0);
+
+        // When the keyboard starts and finishes reopening
+        emitKeyboardEvent('keyboardWillShow', 300);
+        expect(scrollToInput).toHaveBeenCalledWith(false);
+        emitKeyboardEvent('keyboardDidShow', 300);
+
+        // Then the show event does not request a second scroll
+        expect(scrollToInput).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps the transition delay when foreground visibility comes from willShow', () => {
         // Given an app returning while the keyboard is still opening
         const scrollToInput = jest.fn();
@@ -270,7 +285,7 @@ describe('useScrollOnKeyboardReopen', () => {
         emitKeyboardEvent('keyboardDidShow', 300);
 
         // Then every subscription is removed and no stale scroll runs
-        expect(mockRemove).toHaveBeenCalledTimes(2);
+        expect(mockRemove).toHaveBeenCalledTimes(3);
         expect(mockAppStateRemove).toHaveBeenCalledTimes(1);
         expect(scrollToInput).not.toHaveBeenCalled();
     });

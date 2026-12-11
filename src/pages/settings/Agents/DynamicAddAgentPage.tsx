@@ -6,6 +6,7 @@ import FormProvider from '@components/Form/FormProvider';
 import InputWrapper from '@components/Form/InputWrapper';
 import type {FormOnyxValues, FormRef} from '@components/Form/types';
 import HeaderWithBackButtonAndTitle from '@components/Header/composed/HeaderWithBackButtonAndTitle';
+import type {AnimatedTextInputRef} from '@components/RNTextInput';
 import ScreenWrapper from '@components/ScreenWrapper';
 import Text from '@components/Text';
 import TextInput from '@components/TextInput';
@@ -16,12 +17,13 @@ import useBeforeRemove from '@hooks/useBeforeRemove';
 import useCurrentUserPersonalDetails from '@hooks/useCurrentUserPersonalDetails';
 import useDynamicBackPath from '@hooks/useDynamicBackPath';
 import useKeyboardDrivenScroll from '@hooks/useKeyboardDrivenScroll';
-import type {KeyboardScrollable} from '@hooks/useKeyboardDrivenScroll/types';
+import type {KeyboardScrollable, ScrollWithKeyboardOptions} from '@hooks/useKeyboardDrivenScroll/types';
 import useKeyboardState from '@hooks/useKeyboardState';
 import {useMemoizedLazyExpensifyIcons} from '@hooks/useLazyAsset';
 import useLocalize from '@hooks/useLocalize';
 import useOnyx from '@hooks/useOnyx';
 import usePolicy from '@hooks/usePolicy';
+import useScrollOnKeyboardReopen from '@hooks/useScrollOnKeyboardReopen';
 import useStyleUtils from '@hooks/useStyleUtils';
 import useThemeStyles from '@hooks/useThemeStyles';
 import useWindowDimensions from '@hooks/useWindowDimensions';
@@ -29,6 +31,7 @@ import useWindowDimensions from '@hooks/useWindowDimensions';
 import {buildFileFromAvatarCropResult} from '@libs/AvatarCropUtils';
 import {AGENT_AVATARS} from '@libs/Avatars/AgentAvatarCatalog';
 import getIsNarrowLayout from '@libs/getIsNarrowLayout';
+import getPlatform from '@libs/getPlatform';
 import isInLandscapeModeUtil from '@libs/isInLandscapeMode';
 import Log from '@libs/Log';
 import createDynamicRoute from '@libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute';
@@ -49,14 +52,15 @@ import type {Errors} from '@src/types/onyx/OnyxCommon';
 
 import type {TextInputKeyPressEvent} from 'react-native';
 
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Platform, View} from 'react-native';
 import {useAnimatedRef} from 'react-native-reanimated';
 
 import {PROMPT_MAX_AUTO_GROW_HEIGHT, PROMPT_MAX_HEIGHT_ON_KEYBOARD_OPEN_LANDSCAPE_MODE} from './const';
-import scrollToMultilineInput from './scrollToMultilineInput';
 
 type DynamicAddAgentPageProps = PlatformStackScreenProps<SettingsNavigatorParamList, typeof SCREENS.SETTINGS.AGENTS.DYNAMIC_ADD>;
+
+const isAndroid = getPlatform() === CONST.PLATFORM.ANDROID;
 
 function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
     const StyleUtils = useStyleUtils();
@@ -83,7 +87,8 @@ function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
     const hasLeftPageRef = useRef(false);
     const formRef = useRef<FormRef>(null);
     const scrollViewRef = useAnimatedRef<KeyboardScrollable>();
-    const scrollWithKeyboard = useKeyboardDrivenScroll(scrollViewRef);
+    // Android's native focus scroll is disabled while Instructions is focused.
+    const scrollWithKeyboard = useKeyboardDrivenScroll(scrollViewRef, !isAndroid);
     const availableRoleItems = getAssignableWorkspaceMemberRoleItems(translate, undefined, policy, currentUserLogin ?? '');
     // The role list is ordered for display, so the default comes from the role hierarchy instead.
     const defaultRole = POLICY_ROLE_RANKING.find((role) => availableRoleItems.some((item) => item.value === role));
@@ -232,9 +237,20 @@ function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
 
     const promptTopOffsetRef = useRef(0);
     const isPromptFocusedRef = useRef(false);
-    const handleInputFocus = () => {
+    const promptInputRef = useRef<AnimatedTextInputRef>(null);
+    const [isAndroidPromptFocused, setIsAndroidPromptFocused] = useState(false);
+    const revealPrompt = (options?: ScrollWithKeyboardOptions) => {
+        if (shouldAutoGrowPromptInput) {
+            scrollWithKeyboard(promptTopOffsetRef.current, options);
+        }
+    };
+    const resetScrollOnKeyboardReopen = useScrollOnKeyboardReopen(promptInputRef, () => revealPrompt({shouldIgnoreEarlierDrag: true}), shouldUseScrollableLayout);
+
+    const revealFocusedPrompt = () => {
         isPromptFocusedRef.current = true;
-        scrollToMultilineInput(scrollWithKeyboard, shouldUseScrollableLayout, promptTopOffsetRef.current);
+        setIsAndroidPromptFocused(isAndroid);
+        resetScrollOnKeyboardReopen();
+        revealPrompt();
     };
 
     const agentAvatar = avatarSource ? (
@@ -268,6 +284,7 @@ function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
                     submitButtonText={translate('addAgentPage.createAgent')}
                     style={[styles.flex1, styles.ph5]}
                     shouldUseScrollView={shouldUseScrollableLayout}
+                    shouldScrollChildToFocus={!isAndroidPromptFocused}
                     submitFlexEnabled={false}
                     shouldHideFixErrorsAlert
                     enabledWhenOffline
@@ -316,11 +333,12 @@ function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
                                 promptTopOffsetRef.current = event.nativeEvent.layout.y;
                                 // Rotation preserves focus, so reveal the prompt again after its new layout is measured.
                                 if (isPromptFocusedRef.current) {
-                                    scrollToMultilineInput(scrollWithKeyboard, shouldUseScrollableLayout, promptTopOffsetRef.current);
+                                    revealPrompt();
                                 }
                             }}
                         >
                             <InputWrapper
+                                ref={promptInputRef}
                                 InputComponent={TextInput}
                                 inputID={INPUT_IDS.PROMPT}
                                 label={translate('addAgentPage.instructions')}
@@ -339,9 +357,11 @@ function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
                                 containerStyles={shouldAutoGrowPromptInput ? undefined : [styles.h100]}
                                 touchableInputWrapperStyle={shouldAutoGrowPromptInput ? undefined : [styles.flex1]}
                                 inputStyle={[!shouldAutoGrowPromptInput && styles.flex1, styles.textAlignVerticalTop]}
-                                onFocus={handleInputFocus}
+                                onFocus={revealFocusedPrompt}
                                 onBlur={() => {
                                     isPromptFocusedRef.current = false;
+                                    setIsAndroidPromptFocused(false);
+                                    resetScrollOnKeyboardReopen();
                                 }}
                             />
                         </View>

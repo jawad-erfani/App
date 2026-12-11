@@ -44,7 +44,7 @@ function measureContentHeight(scrollView: KeyboardScrollable): number | null {
     return contentHeight;
 }
 
-const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef) => {
+const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldSettleAfterNativeFocusScroll = true) => {
     const scrollOffset = useScrollOffset(scrollableRef);
 
     const providerKeyboard = useReanimatedKeyboardAnimation();
@@ -99,7 +99,11 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef) => {
         'worklet';
 
         const height = contentHeight.get();
-        return Math.max(Math.min(targetOffset, height === null ? targetOffset : height - getVisibleHeight()), 0);
+        if (height === null) {
+            // A request to scroll to the end needs a content measurement before it can move.
+            return targetOffset === Number.MAX_SAFE_INTEGER ? scrollOffset.get() : Math.max(targetOffset, 0);
+        }
+        return Math.max(Math.min(targetOffset, height - getVisibleHeight()), 0);
     }
 
     function scrollToOffset(offset: number, isAnimated: boolean) {
@@ -119,8 +123,8 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef) => {
     function scrollAndSettle(target: number, isAnimated: boolean) {
         'worklet';
 
-        scrollToOffset(target, isAnimated);
-        if (isTargetExpired()) {
+        scrollToOffset(getReachableOffset(target), isAnimated);
+        if (!shouldSettleAfterNativeFocusScroll || isTargetExpired()) {
             return;
         }
         reapplyAt.set(Date.now() + SETTLE_DELAY_MS);
@@ -175,7 +179,7 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef) => {
         const reapplyTime = reapplyAt.get();
         if (reapplyTime !== null && Date.now() >= reapplyTime) {
             reapplyAt.set(null);
-            scrollToOffset(target, true);
+            scrollToOffset(getReachableOffset(target), true);
         }
     }, false);
 
@@ -265,11 +269,12 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef) => {
                 const wasOpening = getKeyboardPhase() === 'opening';
                 keyboardPhase.set(isOpen ? 'open' : 'closed');
                 keyboardHeight.set(event.height);
+                const didFollowKeyboard = followStart.get() !== null;
                 followStart.set(null);
                 const target = getTargetOfFocusedInput();
                 // Frames can stop short or never come
                 if (target !== null && isOpen && wasOpening) {
-                    scrollAndSettle(target, true);
+                    scrollAndSettle(target, shouldSettleAfterNativeFocusScroll || !didFollowKeyboard);
                 }
             },
         },

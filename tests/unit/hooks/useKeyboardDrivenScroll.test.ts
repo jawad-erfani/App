@@ -88,8 +88,8 @@ function createKeyboardEvent(height: number): KeyboardEvent {
 }
 
 /** Renders the hook and returns the keyboard handlers it registered, so tests can play keyboard frames. */
-function renderKeyboardDrivenScroll() {
-    const {result, unmount} = renderHook(() => useKeyboardDrivenScroll(scrollableRef));
+function renderKeyboardDrivenScroll(shouldSettleAfterNativeFocusScroll = true) {
+    const {result, unmount} = renderHook(() => useKeyboardDrivenScroll(scrollableRef, shouldSettleAfterNativeFocusScroll));
     const handlers = jest.mocked(useKeyboardHandler).mock.lastCall?.[0] ?? {};
     return {
         scrollWithKeyboard: (offset: number, options?: ScrollWithKeyboardOptions) => result.current(offset, options),
@@ -501,6 +501,7 @@ describe('useKeyboardDrivenScroll', () => {
 
     it('applies a target that ignores earlier drags when the keyboard reopens for an input that kept focus', () => {
         // Given the user who focused an input, dragged the content and closed the keyboard, while the input kept focus
+        mockContentHeight = 1000;
         const {scrollWithKeyboard, startKeyboard, endKeyboard, startDrag} = renderKeyboardDrivenScroll();
         startKeyboard(KEYBOARD_HEIGHT);
         endKeyboard(KEYBOARD_HEIGHT);
@@ -521,6 +522,7 @@ describe('useKeyboardDrivenScroll', () => {
 
     it('applies the target when the user dragged before the input got focus', () => {
         // Given an open keyboard, and the user who dragged the content and then focused the second input
+        mockContentHeight = 1000;
         const {scrollWithKeyboard, startKeyboard, endKeyboard, startDrag} = renderKeyboardDrivenScroll();
         startKeyboard(KEYBOARD_HEIGHT);
         endKeyboard(KEYBOARD_HEIGHT);
@@ -554,6 +556,26 @@ describe('useKeyboardDrivenScroll', () => {
         // Then the content covers half of the way to the end it can reach on that frame, and lands on the end when the keyboard stops
         expect(mockScrollTo).toHaveBeenNthCalledWith(1, scrollableRef, 0, 425, false);
         expect(mockScrollTo).toHaveBeenNthCalledWith(2, scrollableRef, 0, 700, false);
+        expect(mockScrollTo).toHaveBeenNthCalledWith(3, scrollableRef, 0, 700, true);
+        runFrameAfter(400);
+        expect(mockScrollTo).toHaveBeenNthCalledWith(4, scrollableRef, 0, 700, true);
+    });
+
+    it('does not schedule a second scroll when native focus scrolling is disabled', () => {
+        // Given a form that handles focus scrolling itself
+        const {scrollWithKeyboard, startKeyboard, moveKeyboard, endKeyboard} = renderKeyboardDrivenScroll(false);
+        scrollWithKeyboard(120);
+
+        // When the content follows the opening keyboard and the settle delay elapses
+        startKeyboard(KEYBOARD_HEIGHT);
+        moveKeyboard(KEYBOARD_HEIGHT / 2);
+        endKeyboard(KEYBOARD_HEIGHT);
+        expect(mockScrollTo).toHaveBeenLastCalledWith(scrollableRef, 0, 120, false);
+        mockScrollTo.mockClear();
+        runFrameAfter(400);
+
+        // Then the form does not start a delayed scroll after the keyboard stops
+        expect(mockScrollTo).not.toHaveBeenCalled();
     });
 
     it.each([

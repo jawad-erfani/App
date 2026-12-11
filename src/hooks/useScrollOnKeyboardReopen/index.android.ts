@@ -26,7 +26,7 @@ const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput
 
     useEffect(() => {
         if (!isActive || !isScreenFocused) {
-            resetScrollOnReopen();
+            shouldScrollOnReopen.current = false;
             return;
         }
 
@@ -55,6 +55,12 @@ const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput
             shouldScrollOnReopen.current = !!ref.current?.isFocused();
         });
 
+        const willShowSubscription = KeyboardEvents.addListener('keyboardWillShow', (event) => {
+            if (event.height > 0) {
+                scrollToReopenedInput(false);
+            }
+        });
+        // Android can resend didShow without willShow when the app returns to the foreground.
         const showSubscription = KeyboardEvents.addListener('keyboardDidShow', (event) => {
             if (event.height <= 0) {
                 return;
@@ -64,12 +70,13 @@ const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput
         });
 
         return () => {
-            resetScrollOnReopen();
+            shouldScrollOnReopen.current = false;
             appStateSubscription.remove();
             hideSubscription.remove();
+            willShowSubscription.remove();
             showSubscription.remove();
         };
-    }, [isActive, isScreenFocused, ref, resetScrollOnReopen]);
+    }, [isActive, isScreenFocused, ref]);
 
     return resetScrollOnReopen;
 };

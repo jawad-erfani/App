@@ -1,23 +1,24 @@
 import Button from '@components/Button';
 import ErrorMessageRow from '@components/ErrorMessageRow';
 import OfflineWithFeedback from '@components/OfflineWithFeedback';
+import type {AnimatedTextInputRef} from '@components/RNTextInput';
 import Section from '@components/Section';
 import Text from '@components/Text';
 import TextInput from '@components/TextInput';
-import type {BaseTextInputRef} from '@components/TextInput/BaseTextInput/types';
 
 import useFetchAfterAppLoaded from '@hooks/useFetchAfterAppLoaded';
 import useKeyboardDrivenScroll from '@hooks/useKeyboardDrivenScroll';
+import type {ScrollWithKeyboardOptions} from '@hooks/useKeyboardDrivenScroll/types';
 import {useMemoizedLazyExpensifyIcons} from '@hooks/useLazyAsset';
 import useLocalize from '@hooks/useLocalize';
 import useNetwork from '@hooks/useNetwork';
 import useOnyx from '@hooks/useOnyx';
+import useScrollOnKeyboardReopen from '@hooks/useScrollOnKeyboardReopen';
 import useThemeStyles from '@hooks/useThemeStyles';
 
 import {clearAgentPromptUpdateError, openProfilePage, updateAgentPrompt} from '@libs/actions/Agent';
+import getPlatform from '@libs/getPlatform';
 import {containsHtmlTag} from '@libs/ValidationUtils';
-
-import scrollToMultilineInput from '@pages/settings/Agents/scrollToMultilineInput';
 
 import variables from '@styles/variables';
 
@@ -35,6 +36,7 @@ import {Keyboard} from 'react-native';
 
 const MAX_VISIBLE_PROMPT_LINES = 15;
 const SAVED_CONFIRMATION_DURATION_MS = 2000;
+const isNative = getPlatform() !== CONST.PLATFORM.WEB;
 
 type AgentAIPromptSectionProps = {
     accountID: number;
@@ -52,8 +54,16 @@ function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSec
     const [showHtmlError, setShowHtmlError] = useState(false);
     const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
     const [isUserInitiatedSave, setIsUserInitiatedSave] = useState(false);
-    const inputRef = useRef<BaseTextInputRef>(null);
-    const scrollWithKeyboard = useKeyboardDrivenScroll(parentScrollViewRef);
+    const inputRef = useRef<AnimatedTextInputRef>(null);
+    // The agent Profile scroll view handles the prompt scroll itself on Android.
+    const scrollWithKeyboard = useKeyboardDrivenScroll(parentScrollViewRef, getPlatform() !== CONST.PLATFORM.ANDROID);
+    const revealPrompt = (options?: ScrollWithKeyboardOptions) => {
+        if (isNative) {
+            // Save is near the end of the profile, and the scroll hook clamps the offset to the content.
+            scrollWithKeyboard(Number.MAX_SAFE_INTEGER, options);
+        }
+    };
+    const resetScrollOnKeyboardReopen = useScrollOnKeyboardReopen(inputRef, () => revealPrompt({shouldIgnoreEarlierDrag: true}), true);
     const wasSavingRef = useRef(false);
     const savedConfirmationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isSaving = agentPrompt?.pendingAction === CONST.RED_BRICK_ROAD_PENDING_ACTION.UPDATE;
@@ -134,8 +144,10 @@ function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSec
         Keyboard.dismiss();
     };
 
-    // Like scrollToEnd, as the scroll view stops at its end
-    const scrollInputIntoView = () => scrollToMultilineInput(scrollWithKeyboard, true, Number.MAX_SAFE_INTEGER);
+    const scrollInputIntoView = () => {
+        resetScrollOnKeyboardReopen();
+        revealPrompt();
+    };
 
     const handleSave = () => {
         if (isSaving && isUserInitiatedSave) {
@@ -212,6 +224,7 @@ function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSec
                     containerStyles={[styles.mb3]}
                     testID="ai-prompt-input"
                     onFocus={scrollInputIntoView}
+                    onBlur={resetScrollOnKeyboardReopen}
                 />
             </OfflineWithFeedback>
             <Text style={[styles.textMicroSupporting, styles.mt1, styles.mb5]}>{translate('workspace.rules.agentRules.disclaimer')}</Text>
