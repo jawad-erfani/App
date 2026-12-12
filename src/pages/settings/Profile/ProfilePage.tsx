@@ -37,7 +37,6 @@ import {clearDraftValues} from '@libs/actions/FormActions';
 import getPlatform from '@libs/getPlatform';
 import getVacationDelegateDisplayName from '@libs/getVacationDelegateDisplayName';
 import getVacationDelegateErrors from '@libs/getVacationDelegateErrors';
-import Log from '@libs/Log';
 import createDynamicRoute from '@libs/Navigation/helpers/dynamicRoutesUtils/createDynamicRoute';
 import Navigation from '@libs/Navigation/Navigation';
 import type {PlatformStackRouteProp} from '@libs/Navigation/PlatformStackNavigation/types';
@@ -61,6 +60,7 @@ import INPUT_IDS from '@src/types/form/PersonalDetailsForm';
 import type {PendingAction} from '@src/types/onyx/OnyxCommon';
 import {isEmptyObject} from '@src/types/utils/EmptyObject';
 import type {SentryLabel} from '@src/types/utils/SentryLabel';
+import KeyboardUtils from '@src/utils/keyboard';
 
 import type {ComponentRef, ReactNode} from 'react';
 // eslint-disable-next-line no-restricted-imports
@@ -71,25 +71,9 @@ import {useRoute} from '@react-navigation/native';
 import {homeAndOfficeCommuterExclusionPolicyNameSelector} from '@selectors/Policy';
 import React from 'react';
 import {View} from 'react-native';
-import {KeyboardController} from 'react-native-keyboard-controller';
 import {useAnimatedRef} from 'react-native-reanimated';
 
 import AgentAIPromptSection from './AgentAIPromptSection';
-
-function dismissKeyboardBeforeGoingBack(): Promise<void> {
-    let timeoutID: ReturnType<typeof setTimeout> | undefined;
-    // A missed keyboardDidHide event must not leave Back waiting indefinitely.
-    return Promise.race([
-        KeyboardController.dismiss(),
-        new Promise<void>((resolve) => {
-            timeoutID = setTimeout(resolve, CONST.MAX_TRANSITION_DURATION_MS);
-        }),
-    ])
-        .catch((error: unknown) => {
-            Log.warn('[ProfilePage] Failed to dismiss the keyboard before going back', {error});
-        })
-        .finally(() => clearTimeout(timeoutID));
-}
 
 function ProfilePage() {
     const theme = useTheme();
@@ -117,6 +101,7 @@ function ProfilePage() {
     const avatarURL = currentUserPersonalDetails?.avatar ?? '';
     const accountID = currentUserPersonalDetails?.accountID ?? CONST.DEFAULT_NUMBER_ID;
     const isAgentAccount = useIsAgentAccount();
+    const isAndroidAgent = isAgentAccount === true && getPlatform() === CONST.PLATFORM.ANDROID;
     const [agentPrompt] = useOnyx(`${ONYXKEYS.COLLECTION.AGENT}${accountID}`);
     const icons = useMemoizedLazyExpensifyIcons(['QrCode']);
 
@@ -289,6 +274,10 @@ function ProfilePage() {
         },
     ];
 
+    const leaveProfile = () => Navigation.goBack(route.params?.backTo);
+    // Android can leave the prompt keyboard over Account if the profile unmounts during dismissal.
+    const leaveAgentProfile = singleExecution(() => KeyboardUtils.dismissKeyboardAndExecute(leaveProfile));
+
     return (
         <ScreenWrapper
             includeSafeAreaPaddingBottom={false}
@@ -298,12 +287,7 @@ function ProfilePage() {
             <CollapsibleHeaderOnKeyboard alwaysCollapseHeaderOnKeyboard>
                 <HeaderCentralPane
                     title={translate('common.profile')}
-                    onBackButtonPress={singleExecution(async () => {
-                        if (getPlatform() === CONST.PLATFORM.ANDROID) {
-                            await dismissKeyboardBeforeGoingBack();
-                        }
-                        Navigation.goBack(route.params?.backTo);
-                    })}
+                    onBackButtonPress={isAndroidAgent ? leaveAgentProfile : leaveProfile}
                     shouldDisplaySearchRouter
                 />
             </CollapsibleHeaderOnKeyboard>
@@ -312,7 +296,7 @@ function ProfilePage() {
                 style={styles.pt3}
                 contentContainerStyle={safeAreaPaddingBottomStyle}
                 scrollEnabled={scrollEnabled}
-                scrollsChildToFocus={getPlatform() !== CONST.PLATFORM.ANDROID || isAgentAccount !== true}
+                scrollsChildToFocus={!isAndroidAgent}
                 keyboardShouldPersistTaps="handled"
             >
                 <View style={[styles.flex1, shouldUseNarrowLayout ? styles.workspaceSectionMobile : styles.workspaceSection]}>

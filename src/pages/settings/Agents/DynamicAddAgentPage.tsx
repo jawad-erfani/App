@@ -240,9 +240,12 @@ function DynamicAddAgentPage({route}: DynamicAddAgentPageProps) {
     const promptInputRef = useRef<AnimatedTextInputRef>(null);
     const [isAndroidPromptFocused, setIsAndroidPromptFocused] = useState(false);
     const revealPrompt = (options?: ScrollWithKeyboardOptions) => {
-        if (shouldAutoGrowPromptInput) {
-            scrollWithKeyboard(promptTopOffsetRef.current, options);
+        if (!shouldAutoGrowPromptInput) {
+            return;
         }
+        // A tall Android keyboard can cover Create agent even when Instructions is visible.
+        const target = isAndroid && !isInLandscapeMode ? Number.MAX_SAFE_INTEGER : promptTopOffsetRef.current;
+        scrollWithKeyboard(target, options);
     };
     const resetScrollOnKeyboardReopen = useScrollOnKeyboardReopen(promptInputRef, () => revealPrompt({shouldIgnoreEarlierDrag: true}), shouldUseScrollableLayout);
 

@@ -62,6 +62,7 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
     const reapplyAt = useSharedValue<number | null>(null);
     const heightAtLastScroll = useSharedValue(0);
     const contentHeight = useSharedValue<number | null>(null);
+    const needsEndMeasurement = useSharedValue(false);
     const focusChangedAt = useSharedValue(0);
     const dragStartedAt = useSharedValue(0);
 
@@ -99,9 +100,12 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
         'worklet';
 
         const height = contentHeight.get();
+        // Layout can report zero before the form is ready. Keep the current position until the end is known.
+        if (targetOffset === Number.MAX_SAFE_INTEGER && !height) {
+            return scrollOffset.get();
+        }
         if (height === null) {
-            // A request to scroll to the end needs a content measurement before it can move.
-            return targetOffset === Number.MAX_SAFE_INTEGER ? scrollOffset.get() : Math.max(targetOffset, 0);
+            return Math.max(targetOffset, 0);
         }
         return Math.max(Math.min(targetOffset, height - getVisibleHeight()), 0);
     }
@@ -123,6 +127,7 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
     function scrollAndSettle(target: number, isAnimated: boolean) {
         'worklet';
 
+        needsEndMeasurement.set(!shouldSettleAfterNativeFocusScroll && target === Number.MAX_SAFE_INTEGER && !contentHeight.get());
         scrollToOffset(getReachableOffset(target), isAnimated);
         if (!shouldSettleAfterNativeFocusScroll || isTargetExpired()) {
             return;
@@ -134,6 +139,7 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
         'worklet';
 
         pendingTarget.set(null);
+        needsEndMeasurement.set(false);
         targetInputTag.set(null);
         reapplyAt.set(null);
         followStart.set(null);
@@ -171,8 +177,9 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
         if (phase === 'opening') {
             return;
         }
-        // Ignores sub-pixel layout changes
-        if (phase === 'open' && Math.abs(getVisibleHeight() - heightAtLastScroll.get()) > 1) {
+        // The first content measurement can arrive after the viewport stops resizing.
+        const canReachEnd = needsEndMeasurement.get() && !!contentHeight.get();
+        if (phase === 'open' && (canReachEnd || Math.abs(getVisibleHeight() - heightAtLastScroll.get()) > 1)) {
             scrollAndSettle(target, false);
             return;
         }

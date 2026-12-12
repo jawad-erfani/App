@@ -561,6 +561,49 @@ describe('useKeyboardDrivenScroll', () => {
         expect(mockScrollTo).toHaveBeenNthCalledWith(4, scrollableRef, 0, 700, true);
     });
 
+    it.each([null, 0])('waits for the form height when the initial measurement is %s', (initialHeight) => {
+        // Given a partially scrolled agent form whose bottom cannot be measured yet
+        mockMeasuredContentHeight = initialHeight;
+        mockScrollOffset = 100;
+        const {scrollWithKeyboard, startKeyboard, endKeyboard, scroll} = renderKeyboardDrivenScroll(false);
+        scrollWithKeyboard(Number.MAX_SAFE_INTEGER);
+        startKeyboard(KEYBOARD_HEIGHT);
+        endKeyboard(KEYBOARD_HEIGHT);
+        expect(mockScrollTo).toHaveBeenLastCalledWith(scrollableRef, 0, 100, true);
+        mockScrollTo.mockClear();
+
+        // When the first usable content size arrives after the keyboard has stopped resizing the viewport
+        scroll();
+        runFrameAfter(16);
+        mockContentHeight = 1000;
+        scroll();
+        runFrameAfter(16);
+        runFrameAfter(400);
+
+        // Then the button comes into view once without another animation
+        expect(mockScrollTo).toHaveBeenCalledTimes(1);
+        expect(mockScrollTo).toHaveBeenCalledWith(scrollableRef, 0, 400, false);
+    });
+
+    it('ignores a late form measurement after keyboard dismissal', () => {
+        // Given an agent form waiting for its first usable height
+        const {scrollWithKeyboard, startKeyboard, endKeyboard, scroll} = renderKeyboardDrivenScroll(false);
+        scrollWithKeyboard(Number.MAX_SAFE_INTEGER);
+        startKeyboard(KEYBOARD_HEIGHT);
+        endKeyboard(KEYBOARD_HEIGHT);
+        mockScrollTo.mockClear();
+
+        // When the keyboard closes before the form reports its height
+        startKeyboard(0);
+        endKeyboard(0);
+        mockContentHeight = 1000;
+        scroll();
+        runFrameAfter(16);
+
+        // Then the old target cannot move the profile during dismissal
+        expect(mockScrollTo).not.toHaveBeenCalled();
+    });
+
     it('does not schedule a second scroll when native focus scrolling is disabled', () => {
         // Given a form that handles focus scrolling itself
         const {scrollWithKeyboard, startKeyboard, moveKeyboard, endKeyboard} = renderKeyboardDrivenScroll(false);
