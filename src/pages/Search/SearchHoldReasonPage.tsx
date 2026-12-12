@@ -13,6 +13,7 @@ import useOnyx from '@hooks/useOnyx';
 import useTransactionsByID from '@hooks/useTransactionsByID';
 
 import {clearErrorFields, clearErrors} from '@libs/actions/FormActions';
+import type {UnheldReportTotals} from '@libs/actions/IOU/Hold';
 import {putOnHold, putTransactionsOnHold} from '@libs/actions/IOU/Hold';
 import {queueBulkExpenseAction} from '@libs/actions/Search';
 import Navigation from '@libs/Navigation/Navigation';
@@ -124,6 +125,7 @@ function SearchHoldReasonPage({route}: SearchHoldReasonPageProps) {
             clearSelectedTransactions(true);
         } else {
             const transactionIDs = Object.keys(selectedTransactions);
+            const unheldTotalsByReport = new Map<string, UnheldReportTotals>();
             for (const transactionID of transactionIDs) {
                 const transactionThreadReportID = selectedTransactions[transactionID].reportAction?.childReportID;
                 const transactionViolations = selectedTransactionViolations?.[`${ONYXKEYS.COLLECTION.TRANSACTION_VIOLATIONS}${transactionID}`];
@@ -132,6 +134,7 @@ function SearchHoldReasonPage({route}: SearchHoldReasonPageProps) {
 
                 putOnHold({
                     transactionID,
+                    unheldTotalsByReport,
                     transaction,
                     comment,
                     initialReportID: transactionThreadReportID,

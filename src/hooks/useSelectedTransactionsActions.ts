@@ -4,6 +4,7 @@ import type {PopoverMenuItem} from '@components/PopoverMenu';
 import {useSearchQueryContext, useSearchSelectionActions, useSearchSelectionContext} from '@components/Search/SearchContext';
 
 import {initBulkEditDraftTransaction} from '@libs/actions/IOU/BulkEdit';
+import type {UnheldReportTotals} from '@libs/actions/IOU/Hold';
 import {unholdRequest} from '@libs/actions/IOU/Hold';
 import {setupMergeTransactionDataAndNavigate} from '@libs/actions/MergeTransaction';
 import {exportReportToCSV} from '@libs/actions/Report';
@@ -399,6 +400,7 @@ function useSelectedTransactionsActions({
                         return;
                     }
 
+                    const unheldTotalsByReport = new Map<string, UnheldReportTotals>();
                     for (const transactionID of selectedTransactionIDs) {
                         const transaction = allTransactions?.[`${ONYXKEYS.COLLECTION.TRANSACTION}${transactionID}`];
                         const action = getTransactionIOUAction(transaction, transactionID);
@@ -408,6 +410,7 @@ function useSelectedTransactionsActions({
                         const transactionViolations = allTransactionViolations?.[`${ONYXKEYS.COLLECTION.TRANSACTION_VIOLATIONS}${transactionID}`];
                         unholdRequest({
                             transactionID,
+                            unheldTotalsByReport,
                             transaction,
                             reportID: action.childReportID,
                             transactionReport: allReports?.[`${ONYXKEYS.COLLECTION.REPORT}${transaction?.reportID}`],

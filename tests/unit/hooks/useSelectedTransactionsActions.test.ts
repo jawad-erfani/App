@@ -722,6 +722,7 @@ describe('useSelectedTransactionsActions', () => {
     });
 
     it('should show unhold option and handle unhold action', async () => {
+        // Given a held expense that the current user can release from the report.
         const transactionID = '123';
         const report = createRandomReport(1, undefined);
         report.type = CONST.REPORT.TYPE.EXPENSE;
@@ -769,10 +770,13 @@ describe('useSelectedTransactionsActions', () => {
         expect(unholdOption).toBeDefined();
         expect(unholdOption?.text).toBe('iou.unhold');
 
+        // When the user removes the hold from the selection.
         unholdOption?.onSelected?.();
 
+        // Then the action receives a fresh set of totals for this selection.
         expect(unholdRequest).toHaveBeenCalledWith({
             transactionID,
+            unheldTotalsByReport: new Map(),
             transaction,
             reportID: 'child123',
             policy: undefined,
@@ -788,6 +792,7 @@ describe('useSelectedTransactionsActions', () => {
     });
 
     it('should pass isOffline=true to unholdRequest when offline', async () => {
+        // Given a held expense selected while offline.
         const transactionID = '123';
         const report = createRandomReport(1, undefined);
         report.type = CONST.REPORT.TYPE.EXPENSE;
@@ -835,10 +840,13 @@ describe('useSelectedTransactionsActions', () => {
         const unholdOption = result.current.options.find((option) => option.value === 'unhold');
         expect(unholdOption).toBeDefined();
 
+        // When the user removes the hold without a network connection.
         unholdOption?.onSelected?.();
 
+        // Then the action can update the report totals locally before syncing.
         expect(unholdRequest).toHaveBeenCalledWith({
             transactionID,
+            unheldTotalsByReport: new Map(),
             transaction,
             reportID: 'child123',
             policy: undefined,

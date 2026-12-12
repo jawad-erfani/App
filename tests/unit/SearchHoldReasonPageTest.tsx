@@ -146,15 +146,20 @@ describe('SearchHoldReasonPage', () => {
     });
 
     it('holds each selected expense when Select all is not checked', async () => {
-        // Given the hold reason page opened with a manual selection
+        // Given two manually selected expenses on the same report
+        mockSelectedTransactions = {tx1: {reportID: 'report1'}, tx2: {reportID: 'report1'}};
+        mockExcludedTransactions = {};
         renderPage(false);
         await waitForBatchedUpdatesWithAct();
 
         // When the user submits a reason
         mockSubmitHoldReason?.({comment: 'needs a receipt'});
 
-        // Then the selected expense is held directly and nothing is queued on the backend
-        expect(putOnHold).toHaveBeenCalledTimes(1);
+        // Then both holds share the running totals so the second includes the first deduction
+        expect(putOnHold).toHaveBeenCalledTimes(2);
+        const [firstHold, secondHold] = jest.mocked(putOnHold).mock.calls;
+        expect(firstHold[0].unheldTotalsByReport).toBeInstanceOf(Map);
+        expect(secondHold[0].unheldTotalsByReport).toBe(firstHold[0].unheldTotalsByReport);
         expect(queueBulkExpenseAction).not.toHaveBeenCalled();
     });
 

@@ -49,6 +49,31 @@ import Onyx from 'react-native-onyx';
 
 import {getAllTransactions} from '.';
 
+const {HOLD, UNHOLD} = CONST.REPORT.SELECTED_TRANSACTIONS_BULK_ACTION_TYPES;
+
+type UnheldReportTotals = Pick<OnyxTypes.Report, 'unheldTotal' | 'unheldNonReimbursableTotal' | 'unheldReimbursableTotal'>;
+
+function updateUnheldTotals(
+    report: OnyxTypes.Report,
+    transaction: OnyxTypes.Transaction,
+    action: typeof HOLD | typeof UNHOLD,
+    unheldTotalsByReport?: Map<string, UnheldReportTotals>,
+): UnheldReportTotals {
+    // Each batch starts with a single report snapshot, so later expenses need the totals from earlier updates.
+    const currentTotals = unheldTotalsByReport?.get(report.reportID) ?? report;
+    const isExpenseReportLocal = isExpenseReport(report);
+    const transactionAmount = getAmount(transaction, isExpenseReportLocal) * (isExpenseReportLocal ? -1 : 1);
+    const change = action === HOLD ? -transactionAmount : transactionAmount;
+    const unheldReimbursableTotal = getUnheldReimbursableTotal(currentTotals);
+    const updatedTotals = {
+        unheldTotal: (currentTotals.unheldTotal ?? 0) + change,
+        unheldNonReimbursableTotal: transaction.reimbursable ? currentTotals.unheldNonReimbursableTotal : (currentTotals.unheldNonReimbursableTotal ?? 0) + change,
+        unheldReimbursableTotal: transaction.reimbursable ? unheldReimbursableTotal + change : unheldReimbursableTotal,
+    };
+    unheldTotalsByReport?.set(report.reportID, updatedTotals);
+    return updatedTotals;
+}
+
 /**
  * Put expense on HOLD
  */
@@ -59,6 +84,7 @@ function putOnHold({
     initialReportID,
     initialReport,
     transactionReport,
+    unheldTotalsByReport,
     transactionReportActions,
     isOffline,
     currentUserLogin,
@@ -75,6 +101,7 @@ function putOnHold({
     initialReportID: string | undefined;
     initialReport: OnyxEntry<OnyxTypes.Report>;
     transactionReport: OnyxEntry<OnyxTypes.Report>;
+    unheldTotalsByReport?: Map<string, UnheldReportTotals>;
     transactionReportActions: OnyxEntry<OnyxTypes.ReportActions>;
     isOffline: boolean;
     currentUserLogin: string;
@@ -145,20 +172,11 @@ function putOnHold({
         },
     ];
 
-    if (transactionReport && transactionReport.currency === transaction?.currency) {
-        const isExpenseReportLocal = isExpenseReport(transactionReport);
-        const coefficient = isExpenseReportLocal ? -1 : 1;
-        const transactionAmount = getAmount(transaction, isExpenseReportLocal) * coefficient;
+    if (transactionReport && transaction && transactionReport.currency === transaction.currency) {
         optimisticData.push({
             onyxMethod: Onyx.METHOD.MERGE,
             key: `${ONYXKEYS.COLLECTION.REPORT}${transactionReport.reportID}`,
-            value: {
-                unheldTotal: (transactionReport.unheldTotal ?? 0) - transactionAmount,
-                unheldNonReimbursableTotal: !transaction?.reimbursable
-                    ? (transactionReport.unheldNonReimbursableTotal ?? 0) - transactionAmount
-                    : transactionReport.unheldNonReimbursableTotal,
-                unheldReimbursableTotal: transaction?.reimbursable ? getUnheldReimbursableTotal(transactionReport) - transactionAmount : getUnheldReimbursableTotal(transactionReport),
-            },
+            value: updateUnheldTotals(transactionReport, transaction, HOLD, unheldTotalsByReport),
         });
     }
 
@@ -404,6 +422,7 @@ function putTransactionsOnHold({
 }) {
     const transactionsByID = new Map(transactions.map((t) => [t.transactionID, t]));
     const iouActionsByTransactionID = reportID ? getIOUActionsByTransactionID(getAllReportActions(reportID)) : undefined;
+    const unheldTotalsByReport = new Map<string, UnheldReportTotals>();
 
     for (const transactionID of transactionsID) {
         const {childReportID} = iouActionsByTransactionID?.get(transactionID) ?? {};
@@ -417,6 +436,7 @@ function putTransactionsOnHold({
             initialReportID: childReportID,
             initialReport: allReports?.[`${ONYXKEYS.COLLECTION.REPORT}${childReportID}`],
             transactionReport: allReports?.[`${ONYXKEYS.COLLECTION.REPORT}${transaction?.reportID}`],
+            unheldTotalsByReport,
             transactionReportActions: reportActions,
             isOffline,
             currentUserLogin,
@@ -437,6 +457,7 @@ function unholdRequest({
     transactionID,
     reportID,
     transactionReport: iouReport,
+    unheldTotalsByReport,
     report,
     transaction,
     policy,
@@ -452,6 +473,7 @@ function unholdRequest({
     /** The transaction thread report ID the unhold action belongs to. Always set, so optimistic updates never target an undefined key. */
     reportID: string;
     transactionReport: OnyxEntry<OnyxTypes.Report>;
+    unheldTotalsByReport?: Map<string, UnheldReportTotals>;
     /** Only used to roll back lastVisibleActionCreated on API failure. */
     report: OnyxEntry<OnyxTypes.Report>;
     transaction: OnyxEntry<OnyxTypes.Transaction>;
@@ -501,18 +523,11 @@ function unholdRequest({
         },
     ];
 
-    if (iouReport && iouReport.currency === transaction?.currency) {
-        const isExpenseReportLocal = isExpenseReport(iouReport);
-        const coefficient = isExpenseReportLocal ? -1 : 1;
-        const transactionAmount = getAmount(transaction, isExpenseReportLocal) * coefficient;
+    if (iouReport && transaction && iouReport.currency === transaction.currency) {
         optimisticData.push({
             onyxMethod: Onyx.METHOD.MERGE,
             key: `${ONYXKEYS.COLLECTION.REPORT}${iouReport.reportID}`,
-            value: {
-                unheldTotal: (iouReport.unheldTotal ?? 0) + transactionAmount,
-                unheldNonReimbursableTotal: !transaction?.reimbursable ? (iouReport.unheldNonReimbursableTotal ?? 0) + transactionAmount : iouReport.unheldNonReimbursableTotal,
-                unheldReimbursableTotal: transaction?.reimbursable ? getUnheldReimbursableTotal(iouReport) + transactionAmount : getUnheldReimbursableTotal(iouReport),
-            },
+            value: updateUnheldTotals(iouReport, transaction, UNHOLD, unheldTotalsByReport),
         });
     }
 
@@ -1205,3 +1220,4 @@ function changeMoneyRequestHoldStatus({
 }
 
 export {changeMoneyRequestHoldStatus, getReportFromHoldRequestsOnyxData, putOnHold, putTransactionsOnHold, unholdRequest};
+export type {UnheldReportTotals};

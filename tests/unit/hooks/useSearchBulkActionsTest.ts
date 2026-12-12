@@ -1088,6 +1088,9 @@ describe('useSearchBulkActions - CSV export flow', () => {
 
             // Then each expense is unheld with the offline flag, and the offline modal is not shown
             expect(mockUnholdRequest).toHaveBeenCalledTimes(2);
+            const [firstRelease, secondRelease] = mockUnholdRequest.mock.calls;
+            expect(firstRelease[0].unheldTotalsByReport).toBeInstanceOf(Map);
+            expect(secondRelease[0].unheldTotalsByReport).toBe(firstRelease[0].unheldTotalsByReport);
             expect(mockUnholdRequest).toHaveBeenCalledWith(expect.objectContaining({transactionID: 'tx1', reportID: 'childReport1', isOffline: true}));
             expect(mockUnholdRequest).toHaveBeenCalledWith(expect.objectContaining({transactionID: 'tx2', reportID: 'childReport2', isOffline: true}));
             expect(mockShowDecisionModal).not.toHaveBeenCalled();

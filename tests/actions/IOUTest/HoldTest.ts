@@ -1,3 +1,4 @@
+import type {UnheldReportTotals} from '@libs/actions/IOU/Hold';
 import {changeMoneyRequestHoldStatus, getReportFromHoldRequestsOnyxData, putOnHold, putTransactionsOnHold, unholdRequest} from '@libs/actions/IOU/Hold';
 import initOnyxDerivedValues from '@libs/actions/OnyxDerived';
 import type {write} from '@libs/API';
@@ -381,6 +382,44 @@ describe('actions/IOU/Hold', () => {
     });
 
     describe('putTransactionsOnHold', () => {
+        test('should leave no payable amount when both expenses are held together', async () => {
+            // Given two reimbursable expenses on a submitted report, both amounts are initially payable.
+            const report = createMock<Report>({
+                reportID: '123',
+                type: CONST.REPORT.TYPE.EXPENSE,
+                statusNum: CONST.REPORT.STATUS_NUM.SUBMITTED,
+                currency: 'USD',
+                total: -2900,
+                unheldTotal: -2900,
+                unheldNonReimbursableTotal: 0,
+            });
+            const transactions = [-1400, -1500].map((amount) => buildOptimisticTransaction({transactionParams: {amount, currency: 'USD', reportID: report.reportID, reimbursable: true}}));
+            const reportKey = `${ONYXKEYS.COLLECTION.REPORT}${report.reportID}` as const;
+            await Onyx.set(reportKey, report);
+
+            // When both holds start from the same report, the second must include the first deduction.
+            putTransactionsOnHold({
+                transactionsID: transactions.map((transaction) => transaction.transactionID),
+                transactions,
+                allReports: {[reportKey]: report},
+                reportID: report.reportID,
+                reportActions: undefined,
+                comment: 'Missing receipts',
+                isOffline: false,
+                currentUserLogin: RORY_EMAIL,
+                currentUserAccountID: RORY_ACCOUNT_ID,
+                allTransactionViolations: undefined,
+                isTrackIntentUser: false,
+                delegateAccountID: undefined,
+                rules: undefined,
+            });
+            await waitForBatchedUpdates();
+
+            // Then a later partial payment starts from zero even if the original report omitted the reimbursable subtotal.
+            expect(await getOnyxValue(reportKey)).toMatchObject({total: -2900, unheldTotal: 0, unheldReimbursableTotal: 0, unheldNonReimbursableTotal: 0});
+            await mockFetch.resume();
+        });
+
         test('should call putOnHold for each transaction ID', () => {
             const iouReport = buildOptimisticIOUReport(1, 2, 300, '1', 'USD', getCurrencyDecimalsLocal);
             const transaction1 = buildOptimisticTransaction({
@@ -1087,6 +1126,49 @@ describe('actions/IOU/Hold', () => {
     });
 
     describe('unholdRequest', () => {
+        test('should include both released expenses in the payable amount while another remains held', async () => {
+            // Given a fully held $39 report, the $10 expense should stay out of the partial payment.
+            const report = createMock<Report>({
+                reportID: '123',
+                type: CONST.REPORT.TYPE.EXPENSE,
+                statusNum: CONST.REPORT.STATUS_NUM.SUBMITTED,
+                currency: 'USD',
+                total: -3900,
+                unheldTotal: 0,
+                unheldReimbursableTotal: 0,
+                unheldNonReimbursableTotal: 0,
+            });
+            const reportKey = `${ONYXKEYS.COLLECTION.REPORT}${report.reportID}` as const;
+            await Onyx.set(reportKey, report);
+
+            // When the $15 and $14 holds are removed together, both requests see the same initial balance.
+            const unheldTotalsByReport = new Map<string, UnheldReportTotals>();
+            for (const amount of [-1500, -1400]) {
+                const transaction = buildOptimisticTransaction({transactionParams: {amount, currency: 'USD', reportID: report.reportID, reimbursable: true}});
+                unholdRequest({
+                    transactionID: transaction.transactionID,
+                    transaction,
+                    reportID: `thread${transaction.transactionID}`,
+                    transactionReport: report,
+                    unheldTotalsByReport,
+                    report: undefined,
+                    policy: undefined,
+                    isOffline: false,
+                    currentUserLogin: RORY_EMAIL,
+                    currentUserAccountID: RORY_ACCOUNT_ID,
+                    transactionViolations: undefined,
+                    isTrackIntentUser: false,
+                    delegateAccountID: undefined,
+                    rules: undefined,
+                });
+            }
+            await waitForBatchedUpdates();
+
+            // Then the partial payment includes $29 while the full report still includes the held $10.
+            expect(await getOnyxValue(reportKey)).toMatchObject({total: -3900, unheldTotal: -2900, unheldReimbursableTotal: -2900, unheldNonReimbursableTotal: 0});
+            await mockFetch.resume();
+        });
+
         test("should update the transaction thread report's lastVisibleActionCreated to the optimistically added unhold report action created timestamp", () => {
             const policyID = '577';
             const policy: Policy = {
