@@ -8,6 +8,8 @@ import {scheduleOnUI} from 'react-native-worklets';
 
 import type {KeyboardScrollable, ScrollWithKeyboard, UseKeyboardDrivenScroll} from './types';
 
+import SCROLL_TO_END_OFFSET from './scrollToEndOffset';
+
 /** Android can resize the keyboard avoiding view up to a second late. */
 const TARGET_LIFETIME_MS = 2000;
 
@@ -101,7 +103,7 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
 
         const height = contentHeight.get();
         // Layout can report zero before the form is ready. Keep the current position until the end is known.
-        if (targetOffset === Number.MAX_SAFE_INTEGER && !height) {
+        if (targetOffset === SCROLL_TO_END_OFFSET && !height) {
             return scrollOffset.get();
         }
         if (height === null) {
@@ -127,7 +129,7 @@ const useKeyboardDrivenScroll: UseKeyboardDrivenScroll = (scrollableRef, shouldS
     function scrollAndSettle(target: number, isAnimated: boolean) {
         'worklet';
 
-        needsEndMeasurement.set(!shouldSettleAfterNativeFocusScroll && target === Number.MAX_SAFE_INTEGER && !contentHeight.get());
+        needsEndMeasurement.set(!shouldSettleAfterNativeFocusScroll && target === SCROLL_TO_END_OFFSET && !contentHeight.get());
         scrollToOffset(getReachableOffset(target), isAnimated);
         if (!shouldSettleAfterNativeFocusScroll || isTargetExpired()) {
             return;

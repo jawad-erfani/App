@@ -6,7 +6,7 @@ import {KeyboardController, KeyboardEvents} from 'react-native-keyboard-controll
 
 import type UseScrollOnKeyboardReopen from './types';
 
-const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput, isActive) => {
+const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput, isActive, timing = 'didShow') => {
     const isScreenFocused = useIsFocused();
     const shouldScrollOnReopen = useRef(false);
 
@@ -55,11 +55,15 @@ const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput
             shouldScrollOnReopen.current = !!ref.current?.isFocused();
         });
 
-        const willShowSubscription = KeyboardEvents.addListener('keyboardWillShow', (event) => {
-            if (event.height > 0) {
-                scrollToReopenedInput(false);
-            }
-        });
+        const willShowSubscription =
+            timing === 'willShow'
+                ? KeyboardEvents.addListener('keyboardWillShow', (event) => {
+                      if (event.height <= 0) {
+                          return;
+                      }
+                      scrollToReopenedInput(false);
+                  })
+                : undefined;
         // Android can resend didShow without willShow when the app returns to the foreground.
         const showSubscription = KeyboardEvents.addListener('keyboardDidShow', (event) => {
             if (event.height <= 0) {
@@ -73,10 +77,10 @@ const useScrollOnKeyboardReopen: UseScrollOnKeyboardReopen = (ref, scrollToInput
             shouldScrollOnReopen.current = false;
             appStateSubscription.remove();
             hideSubscription.remove();
-            willShowSubscription.remove();
+            willShowSubscription?.remove();
             showSubscription.remove();
         };
-    }, [isActive, isScreenFocused, ref]);
+    }, [isActive, isScreenFocused, ref, timing]);
 
     return resetScrollOnReopen;
 };

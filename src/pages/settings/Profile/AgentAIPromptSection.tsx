@@ -1,33 +1,29 @@
 import Button from '@components/Button';
 import ErrorMessageRow from '@components/ErrorMessageRow';
 import OfflineWithFeedback from '@components/OfflineWithFeedback';
-import type {AnimatedTextInputRef} from '@components/RNTextInput';
 import Section from '@components/Section';
 import Text from '@components/Text';
 import TextInput from '@components/TextInput';
 
 import useFetchAfterAppLoaded from '@hooks/useFetchAfterAppLoaded';
-import useKeyboardDrivenScroll from '@hooks/useKeyboardDrivenScroll';
-import type {ScrollWithKeyboardOptions} from '@hooks/useKeyboardDrivenScroll/types';
+import type {KeyboardScrollable} from '@hooks/useKeyboardDrivenScroll/types';
 import {useMemoizedLazyExpensifyIcons} from '@hooks/useLazyAsset';
 import useLocalize from '@hooks/useLocalize';
 import useNetwork from '@hooks/useNetwork';
 import useOnyx from '@hooks/useOnyx';
-import useScrollOnKeyboardReopen from '@hooks/useScrollOnKeyboardReopen';
 import useThemeStyles from '@hooks/useThemeStyles';
 
 import {clearAgentPromptUpdateError, openProfilePage, updateAgentPrompt} from '@libs/actions/Agent';
-import getPlatform from '@libs/getPlatform';
 import {containsHtmlTag} from '@libs/ValidationUtils';
+
+import useAgentPromptScroll from '@pages/settings/Agents/useAgentPromptScroll';
 
 import variables from '@styles/variables';
 
 import CONST from '@src/CONST';
 import ONYXKEYS from '@src/ONYXKEYS';
 
-import type {ComponentRef} from 'react';
-// eslint-disable-next-line no-restricted-imports
-import type {ScrollView as RNScrollView, TextInputKeyPressEvent} from 'react-native';
+import type {TextInputKeyPressEvent} from 'react-native';
 import type {AnimatedRef} from 'react-native-reanimated';
 
 import {Str} from 'expensify-common';
@@ -36,11 +32,10 @@ import {Keyboard} from 'react-native';
 
 const MAX_VISIBLE_PROMPT_LINES = 15;
 const SAVED_CONFIRMATION_DURATION_MS = 2000;
-const isNative = getPlatform() !== CONST.PLATFORM.WEB;
 
 type AgentAIPromptSectionProps = {
     accountID: number;
-    parentScrollViewRef: AnimatedRef<ComponentRef<typeof RNScrollView>>;
+    parentScrollViewRef: AnimatedRef<KeyboardScrollable>;
 };
 
 function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSectionProps) {
@@ -54,16 +49,7 @@ function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSec
     const [showHtmlError, setShowHtmlError] = useState(false);
     const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
     const [isUserInitiatedSave, setIsUserInitiatedSave] = useState(false);
-    const inputRef = useRef<AnimatedTextInputRef>(null);
-    // The agent Profile scroll view handles the prompt scroll itself on Android.
-    const scrollWithKeyboard = useKeyboardDrivenScroll(parentScrollViewRef, getPlatform() !== CONST.PLATFORM.ANDROID);
-    const revealPrompt = (options?: ScrollWithKeyboardOptions) => {
-        if (isNative) {
-            // Save is near the end of the profile, and the scroll hook clamps the offset to the content.
-            scrollWithKeyboard(Number.MAX_SAFE_INTEGER, options);
-        }
-    };
-    const resetScrollOnKeyboardReopen = useScrollOnKeyboardReopen(inputRef, () => revealPrompt({shouldIgnoreEarlierDrag: true}), true);
+    const {inputRef, revealFocusedPrompt, resetScrollOnReopen} = useAgentPromptScroll(parentScrollViewRef);
     const wasSavingRef = useRef(false);
     const savedConfirmationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isSaving = agentPrompt?.pendingAction === CONST.RED_BRICK_ROAD_PENDING_ACTION.UPDATE;
@@ -144,11 +130,6 @@ function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSec
         Keyboard.dismiss();
     };
 
-    const scrollInputIntoView = () => {
-        resetScrollOnKeyboardReopen();
-        revealPrompt();
-    };
-
     const handleSave = () => {
         if (isSaving && isUserInitiatedSave) {
             return;
@@ -223,8 +204,8 @@ function AgentAIPromptSection({accountID, parentScrollViewRef}: AgentAIPromptSec
                     errorText={errorText}
                     containerStyles={[styles.mb3]}
                     testID="ai-prompt-input"
-                    onFocus={scrollInputIntoView}
-                    onBlur={resetScrollOnKeyboardReopen}
+                    onFocus={revealFocusedPrompt}
+                    onBlur={resetScrollOnReopen}
                 />
             </OfflineWithFeedback>
             <Text style={[styles.textMicroSupporting, styles.mt1, styles.mb5]}>{translate('workspace.rules.agentRules.disclaimer')}</Text>

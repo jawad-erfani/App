@@ -174,19 +174,23 @@ describe('useScrollOnKeyboardReopen', () => {
         expect(scrollToInput).toHaveBeenCalledWith(false);
     });
 
-    it('scrolls once as the keyboard starts reopening when focus was retained', () => {
-        // Given a dismissed keyboard with input focus retained
+    it.each([
+        {timing: 'willShow', earlyCalls: 1},
+        {timing: undefined, earlyCalls: 0},
+    ] as const)('scrolls once with reopen timing $timing when focus was retained', ({timing, earlyCalls}) => {
+        // Given an agent form that follows the keyboard or a form using the default timing
         const scrollToInput = jest.fn();
-        renderHook(() => useScrollOnKeyboardReopen({current: {isFocused: () => true}}, scrollToInput, true));
+        renderHook(() => useScrollOnKeyboardReopen({current: {isFocused: () => true}}, scrollToInput, true, timing));
         emitKeyboardEvent('keyboardDidHide', 0);
 
-        // When the keyboard starts and finishes reopening
+        // When Android reports both stages of reopening
         emitKeyboardEvent('keyboardWillShow', 300);
-        expect(scrollToInput).toHaveBeenCalledWith(false);
+        expect(scrollToInput).toHaveBeenCalledTimes(earlyCalls);
         emitKeyboardEvent('keyboardDidShow', 300);
 
-        // Then the show event does not request a second scroll
+        // Then only the requested stage scrolls the form
         expect(scrollToInput).toHaveBeenCalledTimes(1);
+        expect(scrollToInput).toHaveBeenCalledWith(false);
     });
 
     it('keeps the transition delay when foreground visibility comes from willShow', () => {
@@ -277,7 +281,7 @@ describe('useScrollOnKeyboardReopen', () => {
     it('removes listeners and discards a pending scroll on unmount', () => {
         // Given a mounted hook with a pending reopen
         const scrollToInput = jest.fn();
-        const {unmount} = renderHook(() => useScrollOnKeyboardReopen({current: {isFocused: () => true}}, scrollToInput, true));
+        const {unmount} = renderHook(() => useScrollOnKeyboardReopen({current: {isFocused: () => true}}, scrollToInput, true, 'willShow'));
         emitKeyboardEvent('keyboardDidHide', 0);
 
         // When the form unmounts before the keyboard reopens
