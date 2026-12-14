@@ -225,7 +225,7 @@ function ComposerWithSuggestions({
     const isFocused = useIsFocused();
     const navigation = useNavigation();
     const isInSidePanel = useIsInSidePanel();
-    const {shouldUseNarrowLayout} = useResponsiveLayout();
+    const {shouldUseNarrowLayout, isInNarrowPaneModal} = useResponsiveLayout();
     const shouldEditInComposer = useShouldEditInComposer();
 
     const composerRef = useRef<ComposerRef | null>(null);
@@ -766,14 +766,15 @@ function ComposerWithSuggestions({
     /**
      * Check if the composer is visible. Returns true if the composer is not covered up by emoji picker or menu. False otherwise.
      */
-    const checkComposerVisibility = () => {
-        // Checking whether the screen is focused or not, helps avoid `modal.isVisible` false when popups are closed, even if the modal is opened.
-        const isComposerCoveredUp = !isFocused || isEmojiPickerVisible() || isMenuVisible || !!modal?.isVisible || modal?.willAlertModalBecomeVisible;
+    const checkComposerVisibility = (isTypingInRHP = false) => {
+        // The panel itself sets modal.isVisible. Only a dialog above it should block typing here.
+        const isCoveredByModal = isTypingInRHP ? !areAllModalsHidden() : !!modal?.isVisible;
+        const isComposerCoveredUp = !isFocused || isEmojiPickerVisible() || isMenuVisible || isCoveredByModal || modal?.willAlertModalBecomeVisible;
         return !isComposerCoveredUp;
     };
 
     const focusComposerOnKeyPress = (e: KeyboardEvent) => {
-        const isComposerVisible = checkComposerVisibility();
+        const isComposerVisible = checkComposerVisibility(isInNarrowPaneModal && !isInSidePanel);
         if (!isComposerVisible) {
             return;
         }

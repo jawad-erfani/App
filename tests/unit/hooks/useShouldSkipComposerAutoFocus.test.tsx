@@ -1,5 +1,7 @@
 import {act, renderHook} from '@testing-library/react-native';
 
+import {SearchResultsContext} from '@components/Search/SearchContext';
+
 import useShouldSkipComposerAutoFocus from '@pages/inbox/report/ReportActionCompose/useShouldSkipComposerAutoFocus';
 
 import CONST from '@src/CONST';
@@ -21,10 +23,19 @@ jest.mock('@libs/getPlatform', () => ({
 const oneExpenseReport = {reportID: '1', type: CONST.REPORT.TYPE.EXPENSE, transactionCount: 1} as Report;
 const chatReport = {reportID: '2', type: CONST.REPORT.TYPE.CHAT} as Report;
 
-function renderOnScreen(screenName: string, report: Report) {
-    return renderHook(() => useShouldSkipComposerAutoFocus(report), {
-        wrapper: ({children}) => <NavigationRouteContext.Provider value={{key: 'route', name: screenName, params: undefined}}>{children}</NavigationRouteContext.Provider>,
-    });
+function renderOnScreen(screenName: string, report: Report, sortedReportIDs: string[] = []) {
+    const route = {key: 'route', name: screenName, params: undefined};
+    function Wrapper({children}: React.PropsWithChildren) {
+        const context = React.use(SearchResultsContext);
+        const results = React.useMemo(() => ({...context, sortedReportIDs}), [context]);
+        return (
+            <NavigationRouteContext.Provider value={route}>
+                <SearchResultsContext.Provider value={results}>{children}</SearchResultsContext.Provider>
+            </NavigationRouteContext.Provider>
+        );
+    }
+
+    return renderHook(() => useShouldSkipComposerAutoFocus(report), {wrapper: Wrapper});
 }
 
 describe('useShouldSkipComposerAutoFocus', () => {
@@ -66,6 +77,50 @@ describe('useShouldSkipComposerAutoFocus', () => {
         const {result} = renderOnScreen(SCREENS.RIGHT_MODAL.SEARCH_REPORT, oneExpenseReport);
 
         // Then the composer auto-focuses as usual
+        expect(result.current).toBe(false);
+    });
+
+    it('reserves the arrow keys for report results without a transaction carousel', async () => {
+        // Given a fresh Reports search with no expense navigation history
+        await Onyx.set(ONYXKEYS.TRANSACTION_THREAD_NAVIGATION_TRANSACTION_IDS, null);
+        await waitForBatchedUpdates();
+
+        // When the user opens a single-expense report with a neighboring report
+        const {result} = renderOnScreen(SCREENS.RIGHT_MODAL.SEARCH_MONEY_REQUEST_REPORT, oneExpenseReport, ['1', '3']);
+
+        // Then the composer leaves the arrow keys available to the report header
+        expect(result.current).toBe(true);
+    });
+
+    it('skips autofocus after a reload before Search publishes its sorted rows', async () => {
+        // Given only the saved report search and its snapshot survive the reload
+        const hash = 42;
+        const currentReportKey = `${ONYXKEYS.COLLECTION.REPORT}1` as const;
+        const nextReportKey = `${ONYXKEYS.COLLECTION.REPORT}3` as const;
+        await Onyx.set(ONYXKEYS.TRANSACTION_THREAD_NAVIGATION_TRANSACTION_IDS, null);
+        await Onyx.merge(ONYXKEYS.REPORT_NAVIGATION_LAST_SEARCH_QUERY, {queryJSON: {type: CONST.SEARCH.DATA_TYPES.EXPENSE_REPORT, hash}});
+        await Onyx.merge(`${ONYXKEYS.COLLECTION.SNAPSHOT}${hash}`, {
+            data: {[currentReportKey]: {reportID: '1'}, [nextReportKey]: {reportID: '3'}},
+        });
+        await waitForBatchedUpdates();
+
+        // When the report reopens before the search list mounts
+        const {result} = renderOnScreen(SCREENS.RIGHT_MODAL.SEARCH_MONEY_REQUEST_REPORT, oneExpenseReport);
+
+        // Then the first render reserves the arrow keys for the restored results
+        expect(result.current).toBe(true);
+    });
+
+    it.each([
+        {scenario: 'only the current report', ids: ['1']},
+        {scenario: 'an unreported placeholder as the only neighbor', ids: ['1', CONST.REPORT.UNREPORTED_REPORT_ID]},
+        {scenario: 'results unrelated to the open report', ids: ['3', '4']},
+    ])('keeps autofocus with $scenario', ({ids}) => {
+        // Given the previous expense carousel still contains two transaction IDs
+        // When the current report has no navigable neighbor in Search
+        const {result} = renderOnScreen(SCREENS.RIGHT_MODAL.SEARCH_MONEY_REQUEST_REPORT, oneExpenseReport, ids);
+
+        // Then stale transaction IDs do not suppress composer focus
         expect(result.current).toBe(false);
     });
 

@@ -2,14 +2,17 @@ import PrevNextButtons from '@components/PrevNextButtons';
 import {useSearchResultsContext} from '@components/Search/SearchContext';
 
 import useFilterPendingDeleteReports from '@hooks/useFilterPendingDeleteReports';
+import useKeyboardShortcut from '@hooks/useKeyboardShortcut';
 import useLocalize from '@hooks/useLocalize';
 import useOnyx from '@hooks/useOnyx';
 import useSearchSections from '@hooks/useSearchSections';
 import useShouldReturnTripRooms from '@hooks/useShouldReturnTripRooms';
 import useThemeStyles from '@hooks/useThemeStyles';
 
+import getPlatform from '@libs/getPlatform';
 import openReportInPlace from '@libs/Navigation/helpers/openReportInPlace';
 
+import {areAllModalsHidden} from '@userActions/Modal';
 import {saveLastSearchParams} from '@userActions/ReportNavigation';
 import {search} from '@userActions/Search';
 
@@ -18,13 +21,17 @@ import ONYXKEYS from '@src/ONYXKEYS';
 import type {SearchResults} from '@src/types/onyx';
 import type LastSearchParams from '@src/types/onyx/ReportNavigation';
 
+import type {GestureResponderEvent} from 'react-native';
 import type {OnyxEntry} from 'react-native-onyx';
 
 import {useIsFocused} from '@react-navigation/native';
+import {willAlertModalBecomeVisibleSelector} from '@selectors/Modal';
 import React, {useEffect, useState} from 'react';
 import {View} from 'react-native';
 
 import MoneyRequestReportNavigationCounter from './MoneyRequestReportNavigationCounter';
+
+const isWeb = getPlatform() === CONST.PLATFORM.WEB;
 
 type MoneyRequestReportNavigationProps = {
     reportID?: string;
@@ -204,7 +211,7 @@ function MoneyRequestReportNavigationContent({reportID, shouldDisplayNarrowVersi
     };
 
     const goToNextReport = () => {
-        if (currentIndex === -1 || effectiveAllReports.length === 0 || !lastSearchQuery?.queryJSON) {
+        if (hideNextButton || !shouldDisplayNavigationArrows || !lastSearchQuery?.queryJSON) {
             return;
         }
         const threshold = Math.min(effectiveAllReports.length * 0.75, effectiveAllReports.length - 2);
@@ -226,18 +233,29 @@ function MoneyRequestReportNavigationContent({reportID, shouldDisplayNarrowVersi
             });
         }
 
-        const nextIndex = (currentIndex + 1) % effectiveAllReports.length;
-        goToReportId(effectiveAllReports.at(nextIndex));
+        goToReportId(effectiveAllReports.at(currentIndex + 1));
     };
 
     const goToPrevReport = () => {
-        if (currentIndex === -1 || effectiveAllReports.length === 0) {
+        if (hidePrevButton || !shouldDisplayNavigationArrows) {
             return;
         }
 
-        const prevIndex = (currentIndex - 1) % effectiveAllReports.length;
-        goToReportId(effectiveAllReports.at(prevIndex));
+        goToReportId(effectiveAllReports.at(currentIndex - 1));
     };
+
+    const [isModalOpenOnTop] = useOnyx(ONYXKEYS.MODAL, {selector: willAlertModalBecomeVisibleSelector});
+    const options = {captureOnInputs: false, isActive: isWeb && isFocused && shouldDisplayNavigationArrows && !isModalOpenOnTop, shouldPreventDefault: false};
+    const navigate = (event: GestureResponderEvent | KeyboardEvent | undefined, move: () => void) => {
+        if (event?.defaultPrevented || !areAllModalsHidden()) {
+            return;
+        }
+        // Consume the key even at the endpoints to keep the background table still.
+        event?.preventDefault();
+        move();
+    };
+    useKeyboardShortcut(CONST.KEYBOARD_SHORTCUTS.ARROW_LEFT, (event) => navigate(event, goToPrevReport), options);
+    useKeyboardShortcut(CONST.KEYBOARD_SHORTCUTS.ARROW_RIGHT, (event) => navigate(event, goToNextReport), options);
 
     return (
         <>
