@@ -63,4 +63,5 @@ function RangeDatePicker({fromValue, toValue, onFromSelected, onToSelected, forc
     );
 }
 
+export type {RangeDatePickerProps};
 export default RangeDatePicker;

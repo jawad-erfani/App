@@ -12,6 +12,8 @@ import CONST from '@src/CONST';
 import React, {useState} from 'react';
 import {View} from 'react-native';
 
+import RangeDateInputs from './RangeDateInputs';
+
 function DateFilterContentPopupWrapper({baseFilterKey, value, hasFeed, onChange}: DateFilterContentWrapperProps) {
     const styles = useThemeStyles();
     const [selectedDateModifier, setSelectedDateModifier] = useState<SearchDateModifier | null>(null);
@@ -22,6 +24,7 @@ function DateFilterContentPopupWrapper({baseFilterKey, value, hasFeed, onChange}
         <View style={[styles.flex1, selectedDateModifier ? styles.pt2 : styles.pv2]}>
             <DateFilterContent
                 baseFilterKey={baseFilterKey}
+                RangePicker={RangeDateInputs}
                 value={value}
                 hasFeed={hasFeed}
                 selectedDateModifier={selectedDateModifier}

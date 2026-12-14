@@ -15,12 +15,14 @@ import type {SearchDateModifier} from '@libs/SearchUIUtils';
 
 import CONST from '@src/CONST';
 
+import type {ComponentType} from 'react';
 import type {StyleProp, ViewStyle} from 'react-native';
 
 import React, {useEffect, useImperativeHandle, useRef, useState} from 'react';
 import {View} from 'react-native';
 
 import type {SearchDatePresetFilterBaseHandle, SearchDateValues} from './DatePresetFilterBase';
+import type {RangeDatePickerProps} from './RangeDatePicker';
 
 import DatePresetFilterBase from './DatePresetFilterBase';
 
@@ -57,6 +59,7 @@ type DateFilterBaseProps = {
     onSelectDateModifier?: (dateModifier: SearchDateModifier | null) => void;
     /** Callback when the date modifier screen is opened or closed (on/after/before) */
     onDateModifierChange?: (isOpen: boolean) => void;
+    RangePicker?: ComponentType<RangeDatePickerProps>;
     shouldShowActionButtons?: boolean;
     /** If true, the Reset/Save buttons are only shown when a date modifier is selected. */
     shouldShowButtonsOnlyWithDateModifier?: boolean;
@@ -78,6 +81,7 @@ function DateFilterBase({
     onReset,
     onDateValuesChange,
     onDateModifierChange,
+    RangePicker,
     shouldShowActionButtons: shouldShowActionButtonsProp = true,
     shouldShowButtonsOnlyWithDateModifier = false,
     shouldShowHeader = true,
@@ -214,7 +218,7 @@ function DateFilterBase({
     );
 
     const shouldShowActionButtons = shouldShowActionButtonsProp && (!shouldShowButtonsOnlyWithDateModifier || !!selectedDateModifier);
-    const shouldShowRangeSummary = selectedDateModifier === CONST.SEARCH.DATE_MODIFIERS.RANGE && !!rangeDisplayText;
+    const shouldShowRangeSummary = !RangePicker && selectedDateModifier === CONST.SEARCH.DATE_MODIFIERS.RANGE && !!rangeDisplayText;
 
     return (
         <View style={style}>
@@ -238,6 +242,7 @@ function DateFilterBase({
                     isSearchAdvancedFiltersFormLoading={isSearchAdvancedFiltersFormLoading}
                     onDateValuesChange={handleDateValuesChange}
                     onRangeValidationErrorChange={setShouldShowRangeError}
+                    RangePicker={RangePicker}
                     forceVerticalCalendars
                 />
             </ScrollView>

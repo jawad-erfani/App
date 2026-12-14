@@ -1046,6 +1046,8 @@ const SENTRY_LABEL = {
         SAVE_BUTTON: 'DateFilter-SaveButton',
         CUSTOM_DATE_ITEM: 'DateFilter-CustomDateItem',
         CUSTOM_RANGE_ITEM: 'DateFilter-CustomRangeItem',
+        RANGE_FROM: 'DateFilter-RangeFrom',
+        RANGE_TO: 'DateFilter-RangeTo',
     },
     REPORT: {
         FLOATING_MESSAGE_COUNTER: 'Report-FloatingMessageCounter',
